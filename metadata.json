@@ -1,0 +1,10 @@
+{
+  "name": "Angel 0ne",
+  "description": "Live Indian stock market trading terminal for NSE and BSE equities, index options, client KYC onboarding, and admin portfolio operations.",
+  "requestFramePermissions": [
+    "camera"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

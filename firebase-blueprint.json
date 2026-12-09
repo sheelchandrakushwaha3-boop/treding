@@ -1,0 +1,263 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Private trading account profile, margin wallet, and watchlist for an authenticated trader.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the trader."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Trader display name."
+        },
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 150,
+          "description": "Verified account email address."
+        },
+        "availableMargin": {
+          "type": "number",
+          "description": "Available trading margin in INR."
+        },
+        "usedMargin": {
+          "type": "number",
+          "description": "Margin currently blocked in open orders or intraday positions in INR."
+        },
+        "watchlist": {
+          "type": "array",
+          "description": "Saved Indian stock symbols (max 25)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp."
+        }
+      },
+      "required": ["uid", "displayName", "email", "availableMargin", "usedMargin", "watchlist", "createdAt", "updatedAt"]
+    },
+    "Holding": {
+      "title": "Holding",
+      "description": "Delivery (CNC) equity holding in the trader's demat portfolio.",
+      "type": "object",
+      "properties": {
+        "symbol": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24,
+          "pattern": "^[A-Z0-9_\\-]+$",
+          "description": "NSE/BSE ticker symbol."
+        },
+        "exchange": {
+          "type": "string",
+          "enum": ["NSE", "BSE"],
+          "description": "Indian exchange."
+        },
+        "quantity": {
+          "type": "number",
+          "description": "Total shares held."
+        },
+        "avgPrice": {
+          "type": "number",
+          "description": "Weighted average buy price in INR."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp."
+        }
+      },
+      "required": ["symbol", "exchange", "quantity", "avgPrice", "updatedAt"]
+    },
+    "Position": {
+      "title": "Position",
+      "description": "Intraday (MIS) or active trading position.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique position ID."
+        },
+        "symbol": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24,
+          "pattern": "^[A-Z0-9_\\-]+$",
+          "description": "Ticker symbol."
+        },
+        "exchange": {
+          "type": "string",
+          "enum": ["NSE", "BSE", "NFO", "BFO"],
+          "description": "Exchange."
+        },
+        "product": {
+          "type": "string",
+          "enum": ["MIS", "CNC", "NRML"],
+          "description": "Product type."
+        },
+        "side": {
+          "type": "string",
+          "enum": ["BUY", "SELL"],
+          "description": "Position direction."
+        },
+        "quantity": {
+          "type": "number",
+          "description": "Open quantity."
+        },
+        "avgPrice": {
+          "type": "number",
+          "description": "Entry average price in INR."
+        },
+        "realizedPnl": {
+          "type": "number",
+          "description": "Realized profit/loss in INR."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["OPEN", "CLOSED"],
+          "description": "Position status."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "symbol", "exchange", "product", "side", "quantity", "avgPrice", "realizedPnl", "status", "createdAt", "updatedAt"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Trade order placed by the user.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "symbol": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24,
+          "pattern": "^[A-Z0-9_\\-]+$"
+        },
+        "exchange": {
+          "type": "string",
+          "enum": ["NSE", "BSE", "NFO", "BFO"]
+        },
+        "side": {
+          "type": "string",
+          "enum": ["BUY", "SELL"]
+        },
+        "orderType": {
+          "type": "string",
+          "enum": ["MARKET", "LIMIT", "SL"]
+        },
+        "product": {
+          "type": "string",
+          "enum": ["CNC", "MIS", "NRML"]
+        },
+        "quantity": {
+          "type": "number"
+        },
+        "price": {
+          "type": "number"
+        },
+        "triggerPrice": {
+          "type": "number"
+        },
+        "executedPrice": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["OPEN", "EXECUTED", "CANCELLED", "REJECTED"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "symbol", "exchange", "side", "orderType", "product", "quantity", "price", "triggerPrice", "executedPrice", "status", "createdAt", "updatedAt"]
+    },
+    "FundTransaction": {
+      "title": "FundTransaction",
+      "description": "Immutable deposit or withdrawal ledger entry.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "type": {
+          "type": "string",
+          "enum": ["DEPOSIT", "WITHDRAW"]
+        },
+        "amount": {
+          "type": "number"
+        },
+        "method": {
+          "type": "string",
+          "enum": ["UPI", "NETBANKING", "IMPS"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["SUCCESS"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "type", "amount", "method", "status", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Trader account profile, margin balances, and watchlist."
+    },
+    "/users/{userId}/holdings/{symbol}": {
+      "schema": { "$ref": "#/entities/Holding" },
+      "description": "Delivery holdings owned by the trader."
+    },
+    "/users/{userId}/positions/{positionId}": {
+      "schema": { "$ref": "#/entities/Position" },
+      "description": "Intraday positions owned by the trader."
+    },
+    "/users/{userId}/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Order book entries owned by the trader."
+    },
+    "/users/{userId}/transactions/{txId}": {
+      "schema": { "$ref": "#/entities/FundTransaction" },
+      "description": "Immutable funds transaction ledger for the trader."
+    }
+  }
+}
