@@ -61,6 +61,7 @@ export interface AdminCredentialHash {
 }
 
 export interface ServerStoreData {
+  adminEmail: string;
   adminCredential: AdminCredentialHash | null;
   clients: ServerClientRecord[];
   invites: ClientInviteRecord[];

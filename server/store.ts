@@ -31,10 +31,13 @@ function ensureStoreDir() {
   }
 }
 
+export const DEFAULT_ADMIN_EMAIL = 'indrashtraa@gamil.com';
+
 export function loadStore(): ServerStoreData {
   ensureStoreDir();
   if (!fs.existsSync(STORE_PATH)) {
     const empty: ServerStoreData = {
+      adminEmail: DEFAULT_ADMIN_EMAIL,
       adminCredential: null,
       clients: [],
       invites: [],
@@ -46,12 +49,13 @@ export function loadStore(): ServerStoreData {
     const raw = fs.readFileSync(STORE_PATH, 'utf8');
     const parsed = JSON.parse(raw) as Partial<ServerStoreData>;
     return {
+      adminEmail: parsed.adminEmail || DEFAULT_ADMIN_EMAIL,
       adminCredential: parsed.adminCredential ?? null,
       clients: Array.isArray(parsed.clients) ? parsed.clients : [],
       invites: Array.isArray(parsed.invites) ? parsed.invites : [],
     };
   } catch {
-    return { adminCredential: null, clients: [], invites: [] };
+    return { adminEmail: DEFAULT_ADMIN_EMAIL, adminCredential: null, clients: [], invites: [] };
   }
 }
 

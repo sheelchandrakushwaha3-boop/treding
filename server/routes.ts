@@ -75,6 +75,7 @@ export function registerApiRoutes(app: Express): void {
     const store = loadStore();
     const envPass = process.env.ADMIN_PASSCODE?.trim();
     res.json({
+      adminEmail: store.adminEmail,
       hasPasscode: Boolean(envPass || store.adminCredential),
       usesEnv: Boolean(envPass),
     });
@@ -88,24 +89,34 @@ export function registerApiRoutes(app: Express): void {
       return;
     }
 
+    const emailInput = typeof req.body?.email === 'string' ? normalizeEmail(req.body.email) : null;
+    if (req.body?.email && !emailInput) {
+      res.status(400).json({ error: 'Enter a valid Admin Email ID.' });
+      return;
+    }
+
     const password = typeof req.body?.password === 'string' ? req.body.password.trim() : '';
     if (password.length < 6 || password.length > 100) {
       res.status(400).json({ error: 'Admin password must be between 6 and 100 characters.' });
       return;
     }
 
+    if (emailInput) {
+      store.adminEmail = emailInput;
+    }
     store.adminCredential = {
       ...hashPasswordScrypt(password),
       claimedAtMs: Date.now(),
     };
     saveStore(store);
 
-    const token = signAuthToken('admin', 'angel0ne-admin', 43200);
-    res.json({ ok: true, token });
+    const token = signAuthToken('admin', store.adminEmail, 43200);
+    res.json({ ok: true, token, adminEmail: store.adminEmail });
   });
 
   app.post('/api/admin/login', (req, res) => {
     const password = typeof req.body?.password === 'string' ? req.body.password.trim() : '';
+    const emailRaw = typeof req.body?.email === 'string' ? req.body.email.trim() : '';
     if (!password) {
       res.status(400).json({ error: 'Enter the admin password.' });
       return;
@@ -113,6 +124,14 @@ export function registerApiRoutes(app: Express): void {
 
     const envPass = process.env.ADMIN_PASSCODE?.trim();
     const store = loadStore();
+
+    if (emailRaw) {
+      const normalized = normalizeEmail(emailRaw);
+      if (!normalized || normalized !== store.adminEmail) {
+        res.status(401).json({ error: 'Admin email ID does not match the configured admin account.' });
+        return;
+      }
+    }
 
     let verified = false;
     if (envPass) {
@@ -129,8 +148,20 @@ export function registerApiRoutes(app: Express): void {
       return;
     }
 
-    const token = signAuthToken('admin', 'angel0ne-admin', 43200);
-    res.json({ ok: true, token });
+    const token = signAuthToken('admin', store.adminEmail, 43200);
+    res.json({ ok: true, token, adminEmail: store.adminEmail });
+  });
+
+  app.post('/api/admin/email', requireAdmin, (req, res) => {
+    const nextEmail = normalizeEmail(String(req.body?.email ?? ''));
+    if (!nextEmail) {
+      res.status(400).json({ error: 'Enter a valid Admin Email ID.' });
+      return;
+    }
+    const store = loadStore();
+    store.adminEmail = nextEmail;
+    saveStore(store);
+    res.json({ ok: true, adminEmail: store.adminEmail });
   });
 
   // ---------------- ADMIN SERVER OPERATIONS ----------------
@@ -145,6 +176,7 @@ export function registerApiRoutes(app: Express): void {
     const totalOrders = store.clients.reduce((sum, c) => sum + c.orders.length, 0);
 
     res.json({
+      adminEmail: store.adminEmail,
       clients: store.clients,
       invites: store.invites,
       stats: {

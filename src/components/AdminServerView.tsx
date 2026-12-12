@@ -57,6 +57,9 @@ export const AdminServerView: React.FC<AdminServerViewProps> = ({
   const [bootstrapLoading, setBootstrapLoading] = useState(true);
   const [hasPasscode, setHasPasscode] = useState(true);
   const [usesEnv, setUsesEnv] = useState(false);
+  const [adminEmail, setAdminEmail] = useState('indrashtraa@gamil.com');
+  const [editingAdminEmail, setEditingAdminEmail] = useState(false);
+  const [adminEmailDraft, setAdminEmailDraft] = useState('indrashtraa@gamil.com');
 
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -92,7 +95,15 @@ export const AdminServerView: React.FC<AdminServerViewProps> = ({
     try {
       const res = await fetch('/api/admin/bootstrap-status');
       if (res.ok) {
-        const data = (await res.json()) as { hasPasscode: boolean; usesEnv: boolean };
+        const data = (await res.json()) as {
+          adminEmail?: string;
+          hasPasscode: boolean;
+          usesEnv: boolean;
+        };
+        if (data.adminEmail) {
+          setAdminEmail(data.adminEmail);
+          setAdminEmailDraft(data.adminEmail);
+        }
         setHasPasscode(data.hasPasscode);
         setUsesEnv(data.usesEnv);
       }
@@ -121,10 +132,15 @@ export const AdminServerView: React.FC<AdminServerViewProps> = ({
       }
       if (!res.ok) throw new Error('Failed to load overview');
       const data = (await res.json()) as {
+        adminEmail?: string;
         clients: ServerClientData[];
         invites: ClientInviteData[];
         stats: AdminOverviewStats;
       };
+      if (data.adminEmail) {
+        setAdminEmail(data.adminEmail);
+        setAdminEmailDraft(data.adminEmail);
+      }
       setClients(data.clients || []);
       setInvites(data.invites || []);
       setStats(data.stats);
@@ -165,12 +181,21 @@ export const AdminServerView: React.FC<AdminServerViewProps> = ({
       const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password }),
+        body: JSON.stringify({ email: adminEmail.trim(), password }),
       });
-      const data = (await res.json()) as { ok?: boolean; error?: string; token?: string };
+      const data = (await res.json()) as {
+        ok?: boolean;
+        error?: string;
+        token?: string;
+        adminEmail?: string;
+      };
       if (!res.ok || !data.ok || !data.token) {
         setAuthError(data.error || 'Authentication failed.');
         return;
+      }
+      if (data.adminEmail) {
+        setAdminEmail(data.adminEmail);
+        setAdminEmailDraft(data.adminEmail);
       }
       setPassword('');
       setConfirmPassword('');
@@ -181,6 +206,35 @@ export const AdminServerView: React.FC<AdminServerViewProps> = ({
       setAuthError('Network error connecting to Admin Server.');
     } finally {
       setAuthBusy(false);
+    }
+  };
+
+  const handleSaveAdminEmail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!adminToken || actionBusy) return;
+    setActionBusy(true);
+    try {
+      const res = await fetch('/api/admin/email', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({ email: adminEmailDraft.trim() }),
+      });
+      const data = (await res.json()) as { ok?: boolean; error?: string; adminEmail?: string };
+      if (!res.ok || !data.ok || !data.adminEmail) {
+        onShowToast('error', data.error || 'Failed to update Admin Email ID.');
+        return;
+      }
+      setAdminEmail(data.adminEmail);
+      setAdminEmailDraft(data.adminEmail);
+      setEditingAdminEmail(false);
+      onShowToast('success', `Admin Email ID updated to ${data.adminEmail}.`);
+    } catch {
+      onShowToast('error', 'Network error updating Admin Email ID.');
+    } finally {
+      setActionBusy(false);
     }
   };
 
@@ -405,6 +459,23 @@ export const AdminServerView: React.FC<AdminServerViewProps> = ({
             <form onSubmit={handleClaimOrLogin} className="space-y-4">
               <div>
                 <label
+                  htmlFor="admin-email-input"
+                  className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                >
+                  Admin Email ID
+                </label>
+                <input
+                  id="admin-email-input"
+                  type="email"
+                  required
+                  value={adminEmail}
+                  onChange={(e) => setAdminEmail(e.target.value)}
+                  className="w-full px-3 py-2 text-xs font-mono bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100"
+                />
+              </div>
+
+              <div>
+                <label
                   htmlFor="admin-password"
                   className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
                 >
@@ -466,12 +537,55 @@ export const AdminServerView: React.FC<AdminServerViewProps> = ({
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="font-display text-xl font-bold text-slate-900 dark:text-slate-100">
-              Admin Control Server
-            </h1>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Full operational control: multi-client app download links, Aadhaar/PAN/ITR/photo KYC review, margin credit/debit, and account status
-            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="font-display text-xl font-bold text-slate-900 dark:text-slate-100">
+                Admin Control Server
+              </h1>
+              <span className="text-xs font-mono text-sky-600 dark:text-sky-400">
+                · {adminEmail}
+              </span>
+              {!editingAdminEmail && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAdminEmailDraft(adminEmail);
+                    setEditingAdminEmail(true);
+                  }}
+                  className="text-[11px] font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 underline"
+                >
+                  Change Email
+                </button>
+              )}
+            </div>
+            {editingAdminEmail ? (
+              <form onSubmit={handleSaveAdminEmail} className="mt-2 flex flex-wrap items-center gap-2">
+                <input
+                  type="email"
+                  required
+                  value={adminEmailDraft}
+                  onChange={(e) => setAdminEmailDraft(e.target.value)}
+                  className="px-2.5 py-1 text-xs font-mono bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md text-slate-900 dark:text-slate-100"
+                />
+                <button
+                  type="submit"
+                  disabled={actionBusy}
+                  className="px-2.5 py-1 text-xs font-semibold text-white bg-sky-600 hover:bg-sky-700 rounded-md"
+                >
+                  Save
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEditingAdminEmail(false)}
+                  className="px-2 py-1 text-xs text-slate-500 hover:text-slate-800 dark:text-slate-400"
+                >
+                  Cancel
+                </button>
+              </form>
+            ) : (
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Full operational control: multi-client app download links, Aadhaar/PAN/ITR/photo KYC review, margin credit/debit, and account status
+              </p>
+            )}
           </div>
           <div className="flex items-center gap-2">
             <button

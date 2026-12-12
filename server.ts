@@ -278,8 +278,17 @@ async function startServer() {
   app.use(express.json({ limit: '6mb' }));
 
   const httpServer = http.createServer(app);
-  const wss = new WebSocketServer({ server: httpServer, path: '/ws/nse' });
+  const wss = new WebSocketServer({ noServer: true });
   const sseClients = new Set<express.Response>();
+
+  httpServer.on('upgrade', (request, socket, head) => {
+    const reqPath = request.url?.split('?')[0];
+    if (reqPath === '/ws/nse') {
+      wss.handleUpgrade(request, socket, head, (ws) => {
+        wss.emit('connection', ws, request);
+      });
+    }
+  });
 
   const getConnectedCount = () => wss.clients.size + sseClients.size;
 
@@ -370,8 +379,12 @@ async function startServer() {
       res.sendFile(path.join(distDir, 'index.html'));
     });
   } else {
+    process.env.DISABLE_HMR = process.env.DISABLE_HMR ?? 'true';
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        hmr: false,
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);
