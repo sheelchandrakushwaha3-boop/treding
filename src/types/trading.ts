@@ -63,6 +63,7 @@ export interface StockQuote {
   sector: string;
   isin: string;
   exchange: 'NSE' | 'BSE';
+  yahooSymbol?: string;
   ltp: number;
   prevClose: number;
   open: number;
@@ -77,6 +78,17 @@ export interface StockQuote {
   bids: DepthLevel[];
   asks: DepthLevel[];
   intradayCandles: CandlePoint[];
+}
+
+export interface LiveSearchResult {
+  symbol: string;
+  yahooSymbol: string;
+  name: string;
+  exchange: 'NSE' | 'BSE';
+  sector: string;
+  instrumentType: string;
+  ltp: number | null;
+  prevClose: number | null;
 }
 
 export interface MarketIndex {

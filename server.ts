@@ -6,13 +6,19 @@ import { WebSocketServer, WebSocket } from 'ws';
 import { createServer as createViteServer } from 'vite';
 import { registerApiRoutes } from './server/routes.ts';
 import {
+  buildDynamicStockQuote,
   buildOrderBook,
   createInitialIndices,
   createInitialStocks,
   tickIndices,
   tickStocks,
 } from './src/data/indianMarket.ts';
-import type { CandlePoint, MarketIndex, StockQuote } from './src/types/trading.ts';
+import type {
+  CandlePoint,
+  LiveSearchResult,
+  MarketIndex,
+  StockQuote,
+} from './src/types/trading.ts';
 import { roundTick } from './src/utils/formatters.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -40,7 +46,33 @@ const INDEX_YAHOO_SYMBOLS: Record<string, string> = {
 
 const STOCK_YAHOO_OVERRIDES: Record<string, string[]> = {
   ZOMATO: ['ETERNAL.NS', 'ZOMATO.NS'],
+  TATAMOTORS: ['TATAMOTORS.NS', 'TMPV.NS', 'TATAMOTORS.BO'],
 };
+
+const MAX_TRACKED_STOCKS = 120;
+const BASE_SYMBOL_SET = new Set(createInitialStocks().map((s) => s.symbol));
+
+interface YahooSearchQuote {
+  symbol?: string;
+  shortname?: string;
+  longname?: string;
+  exchange?: string;
+  exchDisp?: string;
+  quoteType?: string;
+  typeDisp?: string;
+  sector?: string;
+  sectorDisp?: string;
+}
+
+interface YahooSearchResponse {
+  quotes?: YahooSearchQuote[];
+}
+
+const searchCache = new Map<string, { ts: number; results: LiveSearchResult[] }>();
+const quoteSnapshotCache = new Map<
+  string,
+  { ts: number; ltp: number; prevClose: number; chart: YahooChartResponse | null }
+>();
 
 let stocksState: StockQuote[] = createInitialStocks();
 let indicesState: MarketIndex[] = createInitialIndices();
@@ -130,6 +162,117 @@ async function fetchYahooChart(ticker: string): Promise<YahooChartResponse | nul
   }
 }
 
+function parseCandlesFromYahooResult(
+  result: NonNullable<NonNullable<YahooChartResponse['chart']>['result']>[number] | undefined
+): CandlePoint[] {
+  const timestamps = result?.timestamp ?? [];
+  const q = result?.indicators?.quote?.[0];
+  const parsedCandles: CandlePoint[] = [];
+  if (q && timestamps.length > 0) {
+    for (let k = 0; k < timestamps.length; k++) {
+      const o = q.open?.[k];
+      const h = q.high?.[k];
+      const l = q.low?.[k];
+      const c = q.close?.[k];
+      if (
+        typeof o === 'number' &&
+        typeof h === 'number' &&
+        typeof l === 'number' &&
+        typeof c === 'number'
+      ) {
+        const timeStr = new Intl.DateTimeFormat('en-IN', {
+          timeZone: 'Asia/Kolkata',
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: false,
+        }).format(new Date(timestamps[k] * 1000));
+        parsedCandles.push({
+          time: timeStr,
+          open: roundTick(o),
+          high: roundTick(h),
+          low: roundTick(l),
+          close: roundTick(c),
+          volume: Math.max(0, Math.floor(q.volume?.[k] ?? 10000)),
+        });
+      }
+    }
+  }
+  return parsedCandles;
+}
+
+async function fetchYahooSearch(query: string): Promise<YahooSearchQuote[]> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 4500);
+  try {
+    const url = `https://query2.finance.yahoo.com/v1/finance/search?q=${encodeURIComponent(
+      query
+    )}&quotesCount=30&newsCount=0&enableFuzzyQuery=true`;
+    const res = await fetch(url, {
+      signal: controller.signal,
+      headers: {
+        'User-Agent': YAHOO_UA,
+        Accept: 'application/json',
+      },
+    });
+    if (!res.ok) return [];
+    const data = (await res.json()) as YahooSearchResponse;
+    return Array.isArray(data.quotes) ? data.quotes : [];
+  } catch {
+    return [];
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function fetchLiveYahooMeta(yahooSymbol: string): Promise<{
+  ltp: number;
+  prevClose: number;
+  chart: YahooChartResponse | null;
+} | null> {
+  const cached = quoteSnapshotCache.get(yahooSymbol);
+  if (cached && Date.now() - cached.ts < 15_000) {
+    return { ltp: cached.ltp, prevClose: cached.prevClose, chart: cached.chart };
+  }
+
+  const chart = await fetchYahooChart(yahooSymbol);
+  const meta = chart?.chart?.result?.[0]?.meta;
+  if (!meta || typeof meta.regularMarketPrice !== 'number' || meta.regularMarketPrice <= 0) {
+    return null;
+  }
+
+  const ltp = roundTick(meta.regularMarketPrice);
+  const prevClose = roundTick(
+    typeof meta.chartPreviousClose === 'number' && meta.chartPreviousClose > 0
+      ? meta.chartPreviousClose
+      : typeof meta.previousClose === 'number' && meta.previousClose > 0
+      ? meta.previousClose
+      : ltp
+  );
+  quoteSnapshotCache.set(yahooSymbol, { ts: Date.now(), ltp, prevClose, chart });
+  return { ltp, prevClose, chart };
+}
+
+function upsertTrackedStock(nextStock: StockQuote): StockQuote {
+  const existingIdx = stocksState.findIndex((s) => s.symbol === nextStock.symbol);
+  if (existingIdx >= 0) {
+    stocksState[existingIdx] = nextStock;
+    return nextStock;
+  }
+
+  stocksState = [nextStock, ...stocksState];
+  if (stocksState.length > MAX_TRACKED_STOCKS) {
+    // Keep all base stocks and drop oldest dynamically added entries
+    const kept: StockQuote[] = [];
+    for (const s of stocksState) {
+      if (BASE_SYMBOL_SET.has(s.symbol) || kept.length < MAX_TRACKED_STOCKS) {
+        kept.push(s);
+      }
+    }
+    stocksState = kept;
+  }
+  return nextStock;
+}
+
 async function syncRealNseQuotes(): Promise<number> {
   if (syncInProgress) return syncedSymbolsCount;
   syncInProgress = true;
@@ -162,13 +305,16 @@ async function syncRealNseQuotes(): Promise<number> {
       })
     );
 
-    // 2. Sync NSE stocks in small batches to avoid upstream rate limits
-    const batchSize = 6;
+    // 2. Sync NSE & tracked BSE stocks in small batches to avoid upstream rate limits
+    const batchSize = 10;
     for (let start = 0; start < stocksState.length; start += batchSize) {
       const slice = stocksState.slice(start, start + batchSize);
       await Promise.all(
         slice.map(async (stock, offsetIdx) => {
-          const candidates = STOCK_YAHOO_OVERRIDES[stock.symbol] ?? [`${stock.symbol}.NS`];
+          const defaultSuffix = stock.exchange === 'BSE' ? '.BO' : '.NS';
+          const candidates =
+            STOCK_YAHOO_OVERRIDES[stock.symbol] ??
+            (stock.yahooSymbol ? [stock.yahooSymbol] : [`${stock.symbol}${defaultSuffix}`]);
           let payload: YahooChartResponse | null = null;
           for (const candidate of candidates) {
             payload = await fetchYahooChart(candidate);
@@ -190,38 +336,7 @@ async function syncRealNseQuotes(): Promise<number> {
           );
 
           // Parse real intraday 5m candles if available
-          const timestamps = result.timestamp ?? [];
-          const q = result.indicators?.quote?.[0];
-          const parsedCandles: CandlePoint[] = [];
-          if (q && timestamps.length > 0) {
-            for (let k = 0; k < timestamps.length; k++) {
-              const o = q.open?.[k];
-              const h = q.high?.[k];
-              const l = q.low?.[k];
-              const c = q.close?.[k];
-              if (
-                typeof o === 'number' &&
-                typeof h === 'number' &&
-                typeof l === 'number' &&
-                typeof c === 'number'
-              ) {
-                const timeStr = new Intl.DateTimeFormat('en-IN', {
-                  timeZone: 'Asia/Kolkata',
-                  hour: '2-digit',
-                  minute: '2-digit',
-                  hour12: false,
-                }).format(new Date(timestamps[k] * 1000));
-                parsedCandles.push({
-                  time: timeStr,
-                  open: roundTick(o),
-                  high: roundTick(h),
-                  low: roundTick(l),
-                  close: roundTick(c),
-                  volume: Math.max(0, Math.floor(q.volume?.[k] ?? 10000)),
-                });
-              }
-            }
-          }
+          const parsedCandles = parseCandlesFromYahooResult(result);
 
           const { bids, asks } = buildOrderBook(ltp, tickCount + start + offsetIdx);
           const targetIdx = start + offsetIdx;
@@ -250,9 +365,9 @@ async function syncRealNseQuotes(): Promise<number> {
     if (updatedCount > 0) {
       lastRealSyncAt = Date.now();
       syncedSymbolsCount = updatedCount;
-      upstreamSource = 'NSE Live Feed (NSI)';
+      upstreamSource = 'NSE / BSE Live Feed';
     } else {
-      upstreamSource = 'NSE Server (Cached Feed)';
+      upstreamSource = 'NSE / BSE Server (Cached Feed)';
     }
   } finally {
     syncInProgress = false;
@@ -345,6 +460,248 @@ async function startServer() {
       stocks: stocksState,
       indices: indicesState,
     });
+  });
+
+  // Live search across ALL NSE (.NS) and BSE (.BO) shares & ETFs
+  app.get('/api/nse/search', async (req, res) => {
+    const rawQuery = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+    const exchangeParam =
+      typeof req.query.exchange === 'string' ? req.query.exchange.trim().toUpperCase() : 'ALL';
+    const exchangeFilter: 'ALL' | 'NSE' | 'BSE' =
+      exchangeParam === 'NSE' || exchangeParam === 'BSE' ? exchangeParam : 'ALL';
+
+    if (!rawQuery || rawQuery.length > 48) {
+      res.json({ ok: true, query: rawQuery, results: [] });
+      return;
+    }
+
+    const cacheKey = `${exchangeFilter}:${rawQuery.toUpperCase()}`;
+    const cached = searchCache.get(cacheKey);
+    if (cached && Date.now() - cached.ts < 20_000) {
+      res.json({ ok: true, query: rawQuery, results: cached.results });
+      return;
+    }
+
+    const upperQ = rawQuery.toUpperCase();
+    const seenKeys = new Set<string>();
+    const candidates: LiveSearchResult[] = [];
+
+    // 1. Instant matches from currently tracked live server stocks
+    for (const st of stocksState) {
+      if (
+        st.symbol.includes(upperQ) ||
+        st.name.toUpperCase().includes(upperQ) ||
+        st.sector.toUpperCase().includes(upperQ)
+      ) {
+        if (exchangeFilter === 'ALL' || exchangeFilter === 'NSE') {
+          const ySym = st.yahooSymbol && st.yahooSymbol.endsWith('.NS') ? st.yahooSymbol : `${st.symbol}.NS`;
+          const key = `NSE:${st.symbol}`;
+          if (st.exchange !== 'BSE' && !seenKeys.has(key)) {
+            seenKeys.add(key);
+            candidates.push({
+              symbol: st.symbol,
+              yahooSymbol: ySym,
+              name: st.name,
+              exchange: 'NSE',
+              sector: st.sector,
+              instrumentType: 'EQUITY',
+              ltp: st.ltp,
+              prevClose: st.prevClose,
+            });
+          }
+        }
+        if (exchangeFilter === 'ALL' || exchangeFilter === 'BSE') {
+          const ySym = st.yahooSymbol && st.yahooSymbol.endsWith('.BO') ? st.yahooSymbol : `${st.symbol}.BO`;
+          const key = `BSE:${st.symbol}`;
+          if (!seenKeys.has(key)) {
+            seenKeys.add(key);
+            candidates.push({
+              symbol: st.symbol,
+              yahooSymbol: ySym,
+              name: st.name,
+              exchange: 'BSE',
+              sector: st.sector,
+              instrumentType: 'EQUITY',
+              ltp: roundTick(st.ltp + st.bseOffset),
+              prevClose: roundTick(st.prevClose + st.bseOffset),
+            });
+          }
+        }
+      }
+    }
+
+    // 2. Live upstream search across ALL NSE (.NS) and BSE (.BO) equities & ETFs
+    const yahooQuotes = await fetchYahooSearch(rawQuery);
+    for (const qItem of yahooQuotes) {
+      const ySym = (qItem.symbol || '').trim().toUpperCase();
+      if (!ySym) continue;
+      const isNse = ySym.endsWith('.NS') || qItem.exchange === 'NSI';
+      const isBse = ySym.endsWith('.BO') || qItem.exchange === 'BSE';
+      if (!isNse && !isBse) continue;
+
+      const qType = (qItem.quoteType || 'EQUITY').toUpperCase();
+      if (qType !== 'EQUITY' && qType !== 'ETF') continue;
+
+      const ex: 'NSE' | 'BSE' = isBse && !isNse ? 'BSE' : 'NSE';
+      if (exchangeFilter !== 'ALL' && exchangeFilter !== ex) continue;
+
+      const cleanSym = ySym.replace(/\.(NS|BO)$/i, '');
+      const key = `${ex}:${cleanSym}`;
+      if (seenKeys.has(key)) continue;
+      seenKeys.add(key);
+
+      candidates.push({
+        symbol: cleanSym,
+        yahooSymbol: ySym.endsWith('.NS') || ySym.endsWith('.BO') ? ySym : `${cleanSym}${ex === 'BSE' ? '.BO' : '.NS'}`,
+        name: qItem.longname || qItem.shortname || cleanSym,
+        exchange: ex,
+        sector: qItem.sectorDisp || qItem.sector || (qType === 'ETF' ? 'ETF' : 'Equities'),
+        instrumentType: qType,
+        ltp: null,
+        prevClose: null,
+      });
+    }
+
+    // 3. Direct symbol probe fallback when user types exact NSE/BSE ticker or BSE scrip code
+    if (candidates.length < 4 && /^[A-Z0-9&-]{2,18}$/.test(upperQ)) {
+      const probes: Array<{ yahooSymbol: string; exchange: 'NSE' | 'BSE' }> = [];
+      if (exchangeFilter === 'ALL' || exchangeFilter === 'NSE') {
+        if (!seenKeys.has(`NSE:${upperQ}`) && !/^\d{5,6}$/.test(upperQ)) {
+          probes.push({ yahooSymbol: `${upperQ}.NS`, exchange: 'NSE' });
+        }
+      }
+      if (exchangeFilter === 'ALL' || exchangeFilter === 'BSE') {
+        if (!seenKeys.has(`BSE:${upperQ}`)) {
+          probes.push({ yahooSymbol: `${upperQ}.BO`, exchange: 'BSE' });
+        }
+      }
+
+      await Promise.all(
+        probes.map(async (p) => {
+          const live = await fetchLiveYahooMeta(p.yahooSymbol);
+          if (!live) return;
+          const key = `${p.exchange}:${upperQ}`;
+          if (seenKeys.has(key)) return;
+          seenKeys.add(key);
+          candidates.push({
+            symbol: upperQ,
+            yahooSymbol: p.yahooSymbol,
+            name: upperQ,
+            exchange: p.exchange,
+            sector: 'Equities',
+            instrumentType: 'EQUITY',
+            ltp: live.ltp,
+            prevClose: live.prevClose,
+          });
+        })
+      );
+    }
+
+    // 4. Enrich top 10 search results without LTP using live quotes in parallel
+    const topSlice = candidates.slice(0, 14);
+    await Promise.all(
+      topSlice.map(async (item) => {
+        if (item.ltp !== null) return;
+        const live = await fetchLiveYahooMeta(item.yahooSymbol);
+        if (live) {
+          item.ltp = live.ltp;
+          item.prevClose = live.prevClose;
+        }
+      })
+    );
+
+    const finalResults = topSlice.filter((r) => r.ltp !== null || candidates.length <= 6);
+    searchCache.set(cacheKey, { ts: Date.now(), results: finalResults });
+    res.json({ ok: true, query: rawQuery, results: finalResults });
+  });
+
+  // Load any searched NSE/BSE share into the live server feed for charting, depth & trading
+  app.post('/api/nse/select', async (req, res) => {
+    const body = req.body as {
+      yahooSymbol?: string;
+      symbol?: string;
+      name?: string;
+      exchange?: string;
+      sector?: string;
+    };
+
+    const rawYahoo = typeof body.yahooSymbol === 'string' ? body.yahooSymbol.trim().toUpperCase() : '';
+    const requestedExchange: 'NSE' | 'BSE' = body.exchange === 'BSE' ? 'BSE' : 'NSE';
+    const cleanSymbol =
+      (typeof body.symbol === 'string' && body.symbol.trim().toUpperCase()) ||
+      rawYahoo.replace(/\.(NS|BO)$/i, '');
+
+    if (!cleanSymbol || !/^[A-Z0-9&._-]{1,24}$/.test(cleanSymbol)) {
+      res.status(400).json({ ok: false, error: 'Invalid NSE/BSE symbol.' });
+      return;
+    }
+
+    const primaryYahoo =
+      rawYahoo && /^[A-Z0-9&._-]{1,24}\.(NS|BO)$/.test(rawYahoo)
+        ? rawYahoo
+        : `${cleanSymbol}${requestedExchange === 'BSE' ? '.BO' : '.NS'}`;
+
+    const alternateYahoo = primaryYahoo.endsWith('.BO')
+      ? `${cleanSymbol}.NS`
+      : `${cleanSymbol}.BO`;
+
+    const [primaryLive, altLive] = await Promise.all([
+      fetchLiveYahooMeta(primaryYahoo),
+      fetchLiveYahooMeta(alternateYahoo),
+    ]);
+
+    const activeLive = primaryLive ?? altLive;
+    if (!activeLive) {
+      // Fallback to existing server stock if already tracked
+      const existing = stocksState.find((s) => s.symbol === cleanSymbol);
+      if (existing) {
+        res.json({ ok: true, stock: existing, exchange: requestedExchange });
+        return;
+      }
+      res.status(404).json({ ok: false, error: `Live quote unavailable for ${cleanSymbol}.` });
+      return;
+    }
+
+    const result = activeLive.chart?.chart?.result?.[0];
+    const meta = result?.meta;
+    const parsedCandles = parseCandlesFromYahooResult(result);
+
+    // Base LTP is NSE when available; BSE offset represents real BSE - NSE price spread
+    const nseMeta = primaryYahoo.endsWith('.NS') ? primaryLive : altLive;
+    const bseMeta = primaryYahoo.endsWith('.BO') ? primaryLive : altLive;
+
+    const baseLtp = nseMeta ? nseMeta.ltp : activeLive.ltp;
+    const basePrevClose = nseMeta ? nseMeta.prevClose : activeLive.prevClose;
+    const bseOffset = nseMeta && bseMeta ? roundTick(bseMeta.ltp - nseMeta.ltp) : 0;
+
+    const existing = stocksState.find((s) => s.symbol === cleanSymbol);
+    const nextStock = buildDynamicStockQuote({
+      symbol: cleanSymbol,
+      name:
+        (typeof body.name === 'string' && body.name.trim()) ||
+        existing?.name ||
+        cleanSymbol,
+      sector:
+        (typeof body.sector === 'string' && body.sector.trim()) ||
+        existing?.sector ||
+        'Equities',
+      exchange: nseMeta ? 'NSE' : 'BSE',
+      yahooSymbol: nseMeta ? `${cleanSymbol}.NS` : primaryYahoo,
+      ltp: baseLtp,
+      prevClose: basePrevClose,
+      open: parsedCandles[0]?.open ?? existing?.open,
+      high: meta?.regularMarketDayHigh ?? existing?.high,
+      low: meta?.regularMarketDayLow ?? existing?.low,
+      volume: meta?.regularMarketVolume ?? existing?.volume,
+      week52High: meta?.fiftyTwoWeekHigh ?? existing?.week52High,
+      week52Low: meta?.fiftyTwoWeekLow ?? existing?.week52Low,
+      bseOffset,
+      intradayCandles: parsedCandles.length >= 4 ? parsedCandles : existing?.intradayCandles,
+    });
+
+    const saved = upsertTrackedStock(nextStock);
+    broadcastTick();
+    res.json({ ok: true, stock: saved, exchange: requestedExchange });
   });
 
   app.get('/api/nse/stream', (req, res) => {

@@ -18,7 +18,14 @@ import {
   toggleWatchlistSymbol,
   TradingState,
 } from './services/tradingService';
-import { MarketIndex, NavSection, OrderRecord, Position, StockQuote } from './types/trading';
+import {
+  LiveSearchResult,
+  MarketIndex,
+  NavSection,
+  OrderRecord,
+  Position,
+  StockQuote,
+} from './types/trading';
 import { formatINR, formatNumberIN, roundTick } from './utils/formatters';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { WatchlistSidebar } from './components/WatchlistSidebar';
@@ -448,11 +455,59 @@ function TradingAppShell() {
   const priceChangePct = (priceChange / displayPrevClose) * 100;
   const isUp = priceChange >= 0;
 
-  const handleSelectStock = (symbol: string) => {
+  const handleSelectStock = (symbol: string, targetExchange?: 'NSE' | 'BSE') => {
     setSelectedSymbol(symbol);
+    if (targetExchange) {
+      setExchange(targetExchange);
+    }
     setPickedPrice(null);
     setNav('terminal');
   };
+
+  const handleSelectLiveResult = useCallback(
+    async (result: LiveSearchResult) => {
+      try {
+        const res = await fetch('/api/nse/select', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            yahooSymbol: result.yahooSymbol,
+            symbol: result.symbol,
+            name: result.name,
+            exchange: result.exchange,
+            sector: result.sector,
+          }),
+        });
+        const data = (await res.json()) as {
+          ok?: boolean;
+          error?: string;
+          stock?: StockQuote;
+          exchange?: 'NSE' | 'BSE';
+        };
+        if (!res.ok || !data.ok || !data.stock) {
+          showToast('error', data.error || `Unable to load live quote for ${result.symbol}.`);
+          return;
+        }
+        const loadedStock = data.stock;
+        setStocks((prev) => {
+          const idx = prev.findIndex((s) => s.symbol === loadedStock.symbol);
+          if (idx >= 0) {
+            const copy = [...prev];
+            copy[idx] = loadedStock;
+            return copy;
+          }
+          return [loadedStock, ...prev];
+        });
+        setSelectedSymbol(loadedStock.symbol);
+        setExchange(data.exchange ?? result.exchange);
+        setPickedPrice(null);
+        setNav('terminal');
+      } catch {
+        showToast('error', `Network error loading ${result.symbol}.`);
+      }
+    },
+    [showToast]
+  );
 
   const effectiveUid = clientToken ? null : uid;
 
@@ -912,10 +967,13 @@ function TradingAppShell() {
                 stocks={stocks}
                 watchlist={tradingState.account.watchlist}
                 selectedSymbol={activeStock.symbol}
-                onSelectSymbol={(sym) => {
+                activeExchange={exchange}
+                onSelectSymbol={(sym, ex) => {
                   setSelectedSymbol(sym);
+                  if (ex) setExchange(ex);
                   setPickedPrice(null);
                 }}
+                onSelectLiveResult={handleSelectLiveResult}
                 onToggleWatchlist={handleToggleWatchlist}
               />
             </div>
@@ -991,7 +1049,12 @@ function TradingAppShell() {
         )}
 
         {nav === 'markets' && (
-          <MarketsView indices={indices} stocks={stocks} onTradeStock={handleSelectStock} />
+          <MarketsView
+            indices={indices}
+            stocks={stocks}
+            onTradeStock={handleSelectStock}
+            onSelectLiveResult={handleSelectLiveResult}
+          />
         )}
 
         {nav === 'portfolio' && (
