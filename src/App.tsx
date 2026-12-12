@@ -34,6 +34,7 @@ import { PWAInstallButton } from './components/PWAInstallButton';
 import { OtpLoginModal } from './components/OtpLoginModal';
 import { KycModal } from './components/KycModal';
 import { AdminServerView } from './components/AdminServerView';
+import { TradeHistoryView } from './components/TradeHistoryView';
 import { BrandLogo } from './components/BrandLogo';
 import { usePWAInstall } from './hooks/usePWAInstall';
 import type { PublicInvitePreview, ServerClientData } from './types/clientAdmin';
@@ -162,10 +163,16 @@ function TradingAppShell() {
     return unsub;
   }, [showToast]);
 
-  // Check ?invite=CODE URL parameter on first load
+  // Check ?invite=CODE or ?login=otp URL parameters on first load for Android/Mobile client onboarding
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
+    const loginMode = params.get('login')?.trim().toLowerCase();
     const code = params.get('invite')?.trim();
+
+    if (loginMode === 'otp') {
+      setOtpModalOpen(true);
+    }
+
     if (!code || !/^[A-Z0-9_]{4,32}$/.test(code)) return;
 
     fetch(`/api/invite/${encodeURIComponent(code)}`)
@@ -173,6 +180,7 @@ function TradingAppShell() {
       .then((data: { ok?: boolean; invite?: PublicInvitePreview } | null) => {
         if (data?.ok && data.invite) {
           setInvitePreview(data.invite);
+          setOtpModalOpen(true);
         }
       })
       .catch(() => {
@@ -686,7 +694,7 @@ function TradingAppShell() {
         </button>
 
         {/* Zone 2: Single-line text nav links */}
-        <nav className="hidden md:flex items-center gap-5 text-sm font-medium">
+        <nav className="hidden lg:flex items-center gap-5 text-sm font-medium">
           {(
             [
               { id: 'terminal', label: 'Terminal' },
@@ -694,7 +702,8 @@ function TradingAppShell() {
               { id: 'markets', label: 'Markets' },
               { id: 'portfolio', label: 'Portfolio' },
               { id: 'orders', label: openOrderCount > 0 ? `Orders (${openOrderCount})` : 'Orders' },
-              { id: 'admin', label: 'Admin Server' },
+              { id: 'history', label: 'History' },
+              { id: 'admin', label: 'Admin' },
             ] as const
           ).map((item) => {
             const active = nav === item.id;
@@ -727,8 +736,8 @@ function TradingAppShell() {
         </div>
       </header>
 
-      {/* Mobile Nav Bar */}
-      <div className="md:hidden bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-2 py-1.5 flex items-center justify-around gap-1 overflow-x-auto">
+      {/* Mobile & Tablet Nav Bar */}
+      <div className="lg:hidden bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-2 py-1.5 flex items-center justify-around gap-1 overflow-x-auto">
         {(
           [
             { id: 'terminal', label: 'Terminal' },
@@ -736,6 +745,7 @@ function TradingAppShell() {
             { id: 'markets', label: 'Markets' },
             { id: 'portfolio', label: 'Portfolio' },
             { id: 'orders', label: 'Orders' },
+            { id: 'history', label: 'History' },
             { id: 'admin', label: 'Admin' },
           ] as const
         ).map((item) => (
@@ -1007,6 +1017,15 @@ function TradingAppShell() {
             onCancelOrder={handleCancelOrder}
             onModifyOrder={handleModifyOrder}
             onFundTransfer={handleFundTransfer}
+          />
+        )}
+
+        {nav === 'history' && (
+          <TradeHistoryView
+            orders={tradingState.orders}
+            positions={tradingState.positions}
+            onTradeStock={handleSelectStock}
+            onTradeOptions={() => setNav('options')}
           />
         )}
 

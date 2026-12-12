@@ -30,7 +30,9 @@ export const OrdersFundsView: React.FC<OrdersFundsViewProps> = ({
   onModifyOrder,
   onFundTransfer,
 }) => {
-  const [tab, setTab] = useState<'open' | 'history' | 'funds'>('open');
+  const [tab, setTab] = useState<'open' | 'history' | 'funds'>(() =>
+    orders.some((o) => o.status === 'OPEN') ? 'open' : 'history'
+  );
   const [editingOrderId, setEditingOrderId] = useState<string | null>(null);
   const [editPrice, setEditPrice] = useState('');
   const [editQty, setEditQty] = useState('');

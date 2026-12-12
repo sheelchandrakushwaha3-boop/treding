@@ -11,6 +11,7 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Share2,
   ShieldCheck,
   Trash2,
   Unlock,
@@ -85,6 +86,12 @@ export const AdminServerView: React.FC<AdminServerViewProps> = ({
   const [fundAmount, setFundAmount] = useState('25000');
   const [actionBusy, setActionBusy] = useState(false);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
+  const [shareBaseUrl, setShareBaseUrl] = useState<string>(() => {
+    if (typeof window === 'undefined') return '';
+    return window.location.origin.replace('https://ais-dev-', 'https://ais-pre-');
+  });
+  const [bulkMode, setBulkMode] = useState(false);
+  const [bulkText, setBulkText] = useState('');
 
   const [inviteRows, setInviteRows] = useState<InviteDraftRow[]>([
     { id: 'row-1', name: '', mobile: '', email: '' },
@@ -133,6 +140,7 @@ export const AdminServerView: React.FC<AdminServerViewProps> = ({
       if (!res.ok) throw new Error('Failed to load overview');
       const data = (await res.json()) as {
         adminEmail?: string;
+        shareBaseUrl?: string;
         clients: ServerClientData[];
         invites: ClientInviteData[];
         stats: AdminOverviewStats;
@@ -140,6 +148,9 @@ export const AdminServerView: React.FC<AdminServerViewProps> = ({
       if (data.adminEmail) {
         setAdminEmail(data.adminEmail);
         setAdminEmailDraft(data.adminEmail);
+      }
+      if (data.shareBaseUrl) {
+        setShareBaseUrl(data.shareBaseUrl);
       }
       setClients(data.clients || []);
       setInvites(data.invites || []);
@@ -395,19 +406,95 @@ export const AdminServerView: React.FC<AdminServerViewProps> = ({
     }
   };
 
+  const resolvedBaseUrl = useMemo(() => {
+    const clean = shareBaseUrl.trim().replace(/\/+$/, '');
+    if (/^https?:\/\/[a-zA-Z0-9.:-]+$/i.test(clean)) return clean;
+    if (typeof window === 'undefined') return '';
+    return window.location.origin.replace('https://ais-dev-', 'https://ais-pre-');
+  }, [shareBaseUrl]);
+
+  const universalLoginUrl = resolvedBaseUrl ? `${resolvedBaseUrl}/?login=otp` : '/?login=otp';
+
   const buildInviteUrl = (code: string) => {
-    if (typeof window === 'undefined') return `/?invite=${code}`;
-    return `${window.location.origin}/?invite=${encodeURIComponent(code)}`;
+    if (!resolvedBaseUrl) return `/?invite=${encodeURIComponent(code)}`;
+    return `${resolvedBaseUrl}/?invite=${encodeURIComponent(code)}`;
   };
 
-  const handleCopyInvite = async (code: string) => {
+  const handleSaveShareUrl = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!adminToken || actionBusy) return;
+    setActionBusy(true);
     try {
-      await navigator.clipboard.writeText(buildInviteUrl(code));
-      setCopiedCode(code);
+      const res = await fetch('/api/admin/share-url', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({ shareBaseUrl: resolvedBaseUrl }),
+      });
+      const data = (await res.json()) as { ok?: boolean; error?: string; shareBaseUrl?: string };
+      if (!res.ok || !data.ok || !data.shareBaseUrl) {
+        onShowToast('error', data.error || 'Could not save base link URL.');
+        return;
+      }
+      setShareBaseUrl(data.shareBaseUrl);
+      onShowToast('success', 'Client share link domain saved.');
+    } catch {
+      onShowToast('error', 'Network error saving share URL.');
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleImportBulkLines = () => {
+    const lines = bulkText
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    const parsed: InviteDraftRow[] = [];
+    for (let i = 0; i < lines.length && parsed.length < 50; i++) {
+      const parts = lines[i].split(/[,;\t|]+/).map((p) => p.trim());
+      if (parts.length >= 2) {
+        const hasNameFirst = parts.length >= 3;
+        parsed.push({
+          id: `bulk-${Date.now()}-${i}`,
+          name: hasNameFirst ? parts[0] : '',
+          mobile: hasNameFirst ? parts[1] : parts[0],
+          email: hasNameFirst ? parts[2] : parts[1],
+        });
+      }
+    }
+    if (parsed.length === 0) {
+      onShowToast('error', 'Format each line as: Name, 10-digit Mobile, Email');
+      return;
+    }
+    setInviteRows(parsed);
+    setBulkMode(false);
+    setBulkText('');
+    onShowToast('success', `Loaded ${parsed.length} client rows. Click Generate Links.`);
+  };
+
+  const handleCopyText = async (key: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedCode(key);
       window.setTimeout(() => setCopiedCode(null), 2000);
     } catch {
-      onShowToast('error', 'Unable to copy invite link.');
+      onShowToast('error', 'Unable to copy link.');
     }
+  };
+
+  const handleNativeShare = async (title: string, text: string, url: string) => {
+    if (typeof navigator !== 'undefined' && navigator.share) {
+      try {
+        await navigator.share({ title, text, url });
+        return;
+      } catch {
+        // User cancelled or unsupported; fallback to copy
+      }
+    }
+    await handleCopyText('universal', url);
   };
 
   const filteredClients = useMemo(() => {
@@ -663,206 +750,352 @@ export const AdminServerView: React.FC<AdminServerViewProps> = ({
       </div>
 
       {activeTab === 'invites' ? (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-          {/* Bulk Invite Generator */}
-          <div className="lg:col-span-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4">
-            <div className="flex items-center justify-between">
-              <div>
+        <div className="space-y-5">
+          {/* Universal Multi-Client Link & App Domain Configuration */}
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-end">
+              <div className="lg:col-span-6 space-y-1.5">
                 <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                  Send App Download Links
+                  Universal Multi-Client Android Login Link
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Add one or multiple clients to generate personalized PWA download & OTP onboarding URLs.
+                  Share this single link in any WhatsApp group or broadcast—every client opens straight to Mobile & Email OTP Login and 1-tap Android App Install.
                 </p>
-              </div>
-              <button
-                type="button"
-                onClick={() =>
-                  setInviteRows((prev) => [
-                    ...prev,
-                    { id: `row-${Date.now()}-${prev.length}`, name: '', mobile: '', email: '' },
-                  ])
-                }
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 shrink-0"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                Add Client
-              </button>
-            </div>
-
-            <form onSubmit={handleGenerateInvites} className="space-y-3">
-              <div className="space-y-2.5 max-h-[380px] overflow-y-auto pr-1">
-                {inviteRows.map((row, index) => (
-                  <div
-                    key={row.id}
-                    className="p-3 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2"
-                  >
-                    <div className="flex items-center justify-between text-[11px] font-medium text-slate-500">
-                      <span>Client #{index + 1}</span>
-                      {inviteRows.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setInviteRows((prev) => prev.filter((item) => item.id !== row.id))
-                          }
-                          className="text-rose-600 hover:underline"
-                        >
-                          Remove
-                        </button>
+                <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+                  <span className="text-xs font-mono text-sky-700 dark:text-sky-300 truncate">
+                    {universalLoginUrl}
+                  </span>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyText('universal', universalLoginUrl)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-900"
+                    >
+                      {copiedCode === 'universal' ? (
+                        <Check className="w-3 h-3 text-emerald-600" />
+                      ) : (
+                        <Copy className="w-3 h-3" />
                       )}
-                    </div>
-                    <input
-                      type="text"
-                      placeholder="Client Name (e.g. Amit Verma)"
-                      value={row.name}
-                      onChange={(e) =>
-                        setInviteRows((prev) =>
-                          prev.map((item) =>
-                            item.id === row.id ? { ...item, name: e.target.value } : item
-                          )
+                      {copiedCode === 'universal' ? 'Copied' : 'Copy'}
+                    </button>
+                    <a
+                      href={`https://wa.me/?text=${encodeURIComponent(
+                        `Open Angel 0ne Trading App on your Android mobile & log in with Mobile + Email OTP here: ${universalLoginUrl}`
+                      )}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md bg-emerald-600 text-white hover:bg-emerald-700"
+                    >
+                      <MessageCircle className="w-3 h-3" />
+                      WhatsApp
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleNativeShare(
+                          'Angel 0ne Trading App Login',
+                          'Open Angel 0ne on Android mobile and verify with OTP:',
+                          universalLoginUrl
                         )
                       }
-                      className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md"
-                    />
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      <input
-                        type="tel"
-                        required
-                        placeholder="10-digit Mobile"
-                        value={row.mobile}
-                        onChange={(e) =>
-                          setInviteRows((prev) =>
-                            prev.map((item) =>
-                              item.id === row.id ? { ...item, mobile: e.target.value } : item
-                            )
-                          )
-                        }
-                        className="w-full px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md"
-                      />
-                      <input
-                        type="email"
-                        required
-                        placeholder="Email ID"
-                        value={row.email}
-                        onChange={(e) =>
-                          setInviteRows((prev) =>
-                            prev.map((item) =>
-                              item.id === row.id ? { ...item, email: e.target.value } : item
-                            )
-                          )
-                        }
-                        className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md"
-                      />
-                    </div>
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md bg-sky-600 text-white hover:bg-sky-700"
+                    >
+                      <Share2 className="w-3 h-3" />
+                      Share
+                    </button>
                   </div>
-                ))}
+                </div>
               </div>
 
-              <button
-                type="submit"
-                disabled={actionBusy}
-                className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 text-xs font-semibold text-white bg-sky-600 hover:bg-sky-700 rounded-lg transition-colors disabled:opacity-50"
-              >
-                <Link2 className="w-4 h-4" />
-                {actionBusy
-                  ? 'Generating Links...'
-                  : `Generate ${inviteRows.length} App Download Link${inviteRows.length > 1 ? 's' : ''}`}
-              </button>
-            </form>
+              <form onSubmit={handleSaveShareUrl} className="lg:col-span-6 space-y-1.5">
+                <label
+                  htmlFor="admin-share-base-url"
+                  className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+                >
+                  Published / Public App Domain (for Android client links)
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    id="admin-share-base-url"
+                    type="url"
+                    required
+                    value={shareBaseUrl}
+                    onChange={(e) => setShareBaseUrl(e.target.value)}
+                    placeholder="https://your-published-app.run.app"
+                    className="flex-1 px-3 py-2 text-xs font-mono bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100"
+                  />
+                  <button
+                    type="submit"
+                    disabled={actionBusy}
+                    className="px-3 py-2 text-xs font-semibold text-white bg-slate-900 dark:bg-sky-600 hover:bg-slate-800 dark:hover:bg-sky-500 rounded-lg shrink-0"
+                  >
+                    Save Domain
+                  </button>
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Tip: Click <strong>Publish</strong> in AI Studio to get a public URL and save it here so clients open the app on any Android phone without login walls.
+                </p>
+              </form>
+            </div>
           </div>
 
-          {/* Generated Invites Table */}
-          <div className="lg:col-span-7 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4">
-            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-              Active Client Download Links
-            </h2>
-
-            {invites.length === 0 ? (
-              <p className="text-xs text-slate-500 dark:text-slate-400 py-8 text-center">
-                No invite links created yet. Add one or more clients on the left to generate shareable download links.
-              </p>
-            ) : (
-              <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
-                {invites.map((inv) => {
-                  const linkUrl = buildInviteUrl(inv.code);
-                  const shareText = `Hello ${inv.name || 'Trader'}, install the Angel 0ne Trading App and complete your OTP Login & KYC here: ${linkUrl}`;
-                  const safeWhatsappHref = `https://wa.me/91${inv.mobile.replace(/\D/g, '')}?text=${encodeURIComponent(shareText)}`;
-                  const safeMailtoHref = `mailto:${encodeURIComponent(inv.email)}?subject=${encodeURIComponent('Download Angel 0ne Trading App')}&body=${encodeURIComponent(shareText)}`;
-
-                  return (
-                    <div key={inv.code} className="py-3.5 space-y-2">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div>
-                          <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                            {inv.name || 'Invited Trader'}{' '}
-                            <span className="text-slate-400 font-normal">·</span>{' '}
-                            <span className="font-mono text-slate-600 dark:text-slate-300">
-                              +91 {inv.mobile}
-                            </span>
-                          </div>
-                          <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                            {inv.email} · Code <span className="font-mono">{inv.code}</span> ·{' '}
-                            <span
-                              className={
-                                inv.status === 'REGISTERED'
-                                  ? 'text-emerald-600 dark:text-emerald-400 font-semibold'
-                                  : inv.status === 'OPENED'
-                                  ? 'text-sky-600 dark:text-sky-400 font-semibold'
-                                  : 'text-slate-500'
-                              }
-                            >
-                              {inv.status}
-                            </span>
-                          </div>
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => void handleCopyInvite(inv.code)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium rounded-md border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
-                          >
-                            {copiedCode === inv.code ? (
-                              <Check className="w-3 h-3 text-emerald-600" />
-                            ) : (
-                              <Copy className="w-3 h-3" />
-                            )}
-                            {copiedCode === inv.code ? 'Copied' : 'Copy Link'}
-                          </button>
-                          <a
-                            href={safeWhatsappHref}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium rounded-md bg-emerald-600 text-white hover:bg-emerald-700"
-                          >
-                            <MessageCircle className="w-3 h-3" />
-                            WhatsApp
-                          </a>
-                          <a
-                            href={safeMailtoHref}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium rounded-md bg-sky-600 text-white hover:bg-sky-700"
-                          >
-                            <Mail className="w-3 h-3" />
-                            Email
-                          </a>
-                          <button
-                            type="button"
-                            onClick={() => void handleRevokeInvite(inv.code)}
-                            aria-label={`Revoke invite ${inv.code}`}
-                            className="p-1.5 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </div>
-                      <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400 truncate">
-                        {linkUrl}
-                      </div>
-                    </div>
-                  );
-                })}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            {/* Bulk Invite Generator */}
+            <div className="lg:col-span-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                    Personalized Client Links
+                  </h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Pre-fill Name, Mobile & Email for each client.
+                  </p>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setBulkMode((v) => !v)}
+                    className="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 shrink-0"
+                  >
+                    {bulkMode ? 'Row Form' : 'Bulk Paste'}
+                  </button>
+                  {!bulkMode && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setInviteRows((prev) => [
+                          ...prev,
+                          { id: `row-${Date.now()}-${prev.length}`, name: '', mobile: '', email: '' },
+                        ])
+                      }
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 shrink-0"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      Add Client
+                    </button>
+                  )}
+                </div>
               </div>
-            )}
+
+              {bulkMode ? (
+                <div className="space-y-3">
+                  <textarea
+                    rows={6}
+                    value={bulkText}
+                    onChange={(e) => setBulkText(e.target.value)}
+                    placeholder={`Amit Verma, 9876543210, amit@gmail.com\nPriya Singh, 9811223344, priya@gmail.com`}
+                    className="w-full p-3 text-xs font-mono bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleImportBulkLines}
+                    className="w-full py-2 px-4 text-xs font-semibold text-white bg-slate-900 dark:bg-sky-600 hover:bg-slate-800 dark:hover:bg-sky-500 rounded-lg"
+                  >
+                    Parse Clients & Preview Rows
+                  </button>
+                </div>
+              ) : (
+                <form onSubmit={handleGenerateInvites} className="space-y-3">
+                  <div className="space-y-2.5 max-h-[380px] overflow-y-auto pr-1">
+                    {inviteRows.map((row, index) => (
+                      <div
+                        key={row.id}
+                        className="p-3 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2"
+                      >
+                        <div className="flex items-center justify-between text-[11px] font-medium text-slate-500">
+                          <span>Client #{index + 1}</span>
+                          {inviteRows.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setInviteRows((prev) => prev.filter((item) => item.id !== row.id))
+                              }
+                              className="text-rose-600 hover:underline"
+                            >
+                              Remove
+                            </button>
+                          )}
+                        </div>
+                        <input
+                          type="text"
+                          placeholder="Client Name (e.g. Amit Verma)"
+                          value={row.name}
+                          onChange={(e) =>
+                            setInviteRows((prev) =>
+                              prev.map((item) =>
+                                item.id === row.id ? { ...item, name: e.target.value } : item
+                              )
+                            )
+                          }
+                          className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md"
+                        />
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <input
+                            type="tel"
+                            required
+                            placeholder="10-digit Mobile"
+                            value={row.mobile}
+                            onChange={(e) =>
+                              setInviteRows((prev) =>
+                                prev.map((item) =>
+                                  item.id === row.id ? { ...item, mobile: e.target.value } : item
+                                )
+                              )
+                            }
+                            className="w-full px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md"
+                          />
+                          <input
+                            type="email"
+                            required
+                            placeholder="Email ID"
+                            value={row.email}
+                            onChange={(e) =>
+                              setInviteRows((prev) =>
+                                prev.map((item) =>
+                                  item.id === row.id ? { ...item, email: e.target.value } : item
+                                )
+                              )
+                            }
+                            className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md"
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={actionBusy}
+                    className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 text-xs font-semibold text-white bg-sky-600 hover:bg-sky-700 rounded-lg transition-colors disabled:opacity-50"
+                  >
+                    <Link2 className="w-4 h-4" />
+                    {actionBusy
+                      ? 'Generating Links...'
+                      : `Generate ${inviteRows.length} App Download Link${inviteRows.length > 1 ? 's' : ''}`}
+                  </button>
+                </form>
+              )}
+            </div>
+
+            {/* Generated Invites Table */}
+            <div className="lg:col-span-7 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  Active Client Download Links
+                </h2>
+                {invites.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void handleCopyText(
+                        'all',
+                        invites
+                          .map(
+                            (inv) =>
+                              `${inv.name || 'Trader'} (+91 ${inv.mobile}): ${buildInviteUrl(inv.code)}`
+                          )
+                          .join('\n')
+                      )
+                    }
+                    className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium rounded-md border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+                  >
+                    {copiedCode === 'all' ? (
+                      <Check className="w-3 h-3 text-emerald-600" />
+                    ) : (
+                      <Copy className="w-3 h-3" />
+                    )}
+                    {copiedCode === 'all' ? 'All Copied' : 'Copy All Links'}
+                  </button>
+                )}
+              </div>
+
+              {invites.length === 0 ? (
+                <p className="text-xs text-slate-500 dark:text-slate-400 py-8 text-center">
+                  No personalized links created yet. Use the Universal Multi-Client Link above or add clients on the left.
+                </p>
+              ) : (
+                <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                  {invites.map((inv) => {
+                    const linkUrl = buildInviteUrl(inv.code);
+                    const shareText = `Hello ${inv.name || 'Trader'}, open the Angel 0ne App on Android and log in with OTP + KYC here: ${linkUrl}`;
+                    const safeWhatsappHref = `https://wa.me/91${inv.mobile.replace(/\D/g, '')}?text=${encodeURIComponent(shareText)}`;
+                    const safeMailtoHref = `mailto:${encodeURIComponent(inv.email)}?subject=${encodeURIComponent('Download Angel 0ne Trading App')}&body=${encodeURIComponent(shareText)}`;
+
+                    return (
+                      <div key={inv.code} className="py-3.5 space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                              {inv.name || 'Invited Trader'}{' '}
+                              <span className="text-slate-400 font-normal">·</span>{' '}
+                              <span className="font-mono text-slate-600 dark:text-slate-300">
+                                +91 {inv.mobile}
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                              {inv.email} · Code <span className="font-mono">{inv.code}</span> ·{' '}
+                              <span
+                                className={
+                                  inv.status === 'REGISTERED'
+                                    ? 'text-emerald-600 dark:text-emerald-400 font-semibold'
+                                    : inv.status === 'OPENED'
+                                    ? 'text-sky-600 dark:text-sky-400 font-semibold'
+                                    : 'text-slate-500'
+                                }
+                              >
+                                {inv.status}
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => void handleCopyText(inv.code, linkUrl)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium rounded-md border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+                            >
+                              {copiedCode === inv.code ? (
+                                <Check className="w-3 h-3 text-emerald-600" />
+                              ) : (
+                                <Copy className="w-3 h-3" />
+                              )}
+                              {copiedCode === inv.code ? 'Copied' : 'Copy Link'}
+                            </button>
+                            <a
+                              href={safeWhatsappHref}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium rounded-md bg-emerald-600 text-white hover:bg-emerald-700"
+                            >
+                              <MessageCircle className="w-3 h-3" />
+                              WhatsApp
+                            </a>
+                            <a
+                              href={safeMailtoHref}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium rounded-md bg-sky-600 text-white hover:bg-sky-700"
+                            >
+                              <Mail className="w-3 h-3" />
+                              Email
+                            </a>
+                            <button
+                              type="button"
+                              onClick={() => void handleRevokeInvite(inv.code)}
+                              aria-label={`Revoke invite ${inv.code}`}
+                              className="p-1.5 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                        <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400 truncate">
+                          {linkUrl}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </div>
         </div>
       ) : (
@@ -1165,6 +1398,69 @@ export const AdminServerView: React.FC<AdminServerViewProps> = ({
                           </button>
                         </div>
                       </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Client Buy / Sell Trade History */}
+                <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
+                  <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                    Client Buy / Sell Trade History ({selectedClient.orders.length})
+                  </div>
+                  {selectedClient.orders.length === 0 ? (
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      No Buy or Sell trades recorded for this client yet.
+                    </p>
+                  ) : (
+                    <div className="overflow-x-auto max-h-56 overflow-y-auto border border-slate-200 dark:border-slate-800 rounded-lg">
+                      <table className="w-full text-left border-collapse text-xs">
+                        <thead>
+                          <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] font-medium text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-950">
+                            <th className="py-2 px-3">Time</th>
+                            <th className="py-2 px-3">Symbol</th>
+                            <th className="py-2 px-3">Side</th>
+                            <th className="py-2 px-3 text-right">Qty</th>
+                            <th className="py-2 px-3 text-right">Price</th>
+                            <th className="py-2 px-3 text-right">Status</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
+                          {selectedClient.orders.slice(0, 25).map((ord) => {
+                            const px = ord.executedPrice > 0 ? ord.executedPrice : ord.price;
+                            return (
+                              <tr key={ord.id}>
+                                <td className="py-2 px-3 font-mono text-[11px] text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                                  {formatDateTimeIST(ord.createdAtMs)}
+                                </td>
+                                <td className="py-2 px-3 font-semibold text-slate-900 dark:text-slate-100">
+                                  {ord.symbol}{' '}
+                                  <span className="font-normal text-[11px] text-slate-500">
+                                    · {ord.product}
+                                  </span>
+                                </td>
+                                <td
+                                  className={`py-2 px-3 font-semibold ${
+                                    ord.side === 'BUY'
+                                      ? 'text-emerald-600 dark:text-emerald-400'
+                                      : 'text-rose-600 dark:text-rose-400'
+                                  }`}
+                                >
+                                  {ord.side}
+                                </td>
+                                <td className="py-2 px-3 text-right font-mono tabular-nums">
+                                  {ord.quantity}
+                                </td>
+                                <td className="py-2 px-3 text-right font-mono tabular-nums">
+                                  {formatINR(px)}
+                                </td>
+                                <td className="py-2 px-3 text-right text-[11px] text-slate-600 dark:text-slate-300">
+                                  {ord.status}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
                     </div>
                   )}
                 </div>

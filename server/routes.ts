@@ -164,6 +164,18 @@ export function registerApiRoutes(app: Express): void {
     res.json({ ok: true, adminEmail: store.adminEmail });
   });
 
+  app.post('/api/admin/share-url', requireAdmin, (req, res) => {
+    const raw = String(req.body?.shareBaseUrl ?? '').trim().replace(/\/+$/, '');
+    if (!/^https?:\/\/[a-zA-Z0-9.:-]+$/i.test(raw)) {
+      res.status(400).json({ error: 'Enter a valid http:// or https:// base app URL.' });
+      return;
+    }
+    const store = loadStore();
+    store.shareBaseUrl = raw;
+    saveStore(store);
+    res.json({ ok: true, shareBaseUrl: store.shareBaseUrl });
+  });
+
   // ---------------- ADMIN SERVER OPERATIONS ----------------
   app.get('/api/admin/overview', requireAdmin, (_req, res) => {
     const store = loadStore();
@@ -177,6 +189,7 @@ export function registerApiRoutes(app: Express): void {
 
     res.json({
       adminEmail: store.adminEmail,
+      shareBaseUrl: store.shareBaseUrl || '',
       clients: store.clients,
       invites: store.invites,
       stats: {

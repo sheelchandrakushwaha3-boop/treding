@@ -50,6 +50,7 @@ export function loadStore(): ServerStoreData {
     const parsed = JSON.parse(raw) as Partial<ServerStoreData>;
     return {
       adminEmail: parsed.adminEmail || DEFAULT_ADMIN_EMAIL,
+      shareBaseUrl: typeof parsed.shareBaseUrl === 'string' ? parsed.shareBaseUrl : undefined,
       adminCredential: parsed.adminCredential ?? null,
       clients: Array.isArray(parsed.clients) ? parsed.clients : [],
       invites: Array.isArray(parsed.invites) ? parsed.invites : [],

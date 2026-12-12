@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { KeyRound, Mail, Phone, ShieldCheck, X } from 'lucide-react';
 import type { PublicInvitePreview, ServerClientData } from '../types/clientAdmin';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface OtpLoginModalProps {
   isOpen: boolean;
@@ -121,7 +122,7 @@ export const OtpLoginModal: React.FC<OtpLoginModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xl overflow-hidden">
+      <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xl overflow-hidden max-h-[92vh] flex flex-col">
         <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
           <div>
             <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
@@ -141,7 +142,7 @@ export const OtpLoginModal: React.FC<OtpLoginModalProps> = ({
           </button>
         </div>
 
-        <div className="p-5 space-y-4">
+        <div className="p-5 space-y-4 overflow-y-auto">
           {error && (
             <div className="p-3 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300">
               {error}
@@ -180,6 +181,8 @@ export const OtpLoginModal: React.FC<OtpLoginModalProps> = ({
                   <input
                     id="otp-client-mobile"
                     type="tel"
+                    inputMode="tel"
+                    autoComplete="tel"
                     value={mobile}
                     onChange={(e) => setMobile(e.target.value)}
                     placeholder="9876543210"
@@ -201,6 +204,7 @@ export const OtpLoginModal: React.FC<OtpLoginModalProps> = ({
                   <input
                     id="otp-client-email"
                     type="email"
+                    autoComplete="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="client@example.com"
@@ -274,6 +278,7 @@ export const OtpLoginModal: React.FC<OtpLoginModalProps> = ({
                     id="otp-code-input"
                     type="text"
                     inputMode="numeric"
+                    autoComplete="one-time-code"
                     maxLength={6}
                     value={otp}
                     onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
@@ -315,6 +320,13 @@ export const OtpLoginModal: React.FC<OtpLoginModalProps> = ({
               </div>
             </form>
           )}
+
+          <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+            <span className="text-[11px] text-slate-500 dark:text-slate-400">
+              Using on Android? Install for 1-tap access:
+            </span>
+            <PWAInstallButton compact label="Install App" />
+          </div>
         </div>
       </div>
     </div>
