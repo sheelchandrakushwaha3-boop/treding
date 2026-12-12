@@ -31,7 +31,7 @@ function ensureStoreDir() {
   }
 }
 
-export const DEFAULT_ADMIN_EMAIL = 'indrashtraa@gamil.com';
+export const DEFAULT_ADMIN_EMAIL = 'indrashttraa@gmail.com';
 
 export function loadStore(): ServerStoreData {
   ensureStoreDir();

@@ -4,7 +4,17 @@ export type OrderType = 'MARKET' | 'LIMIT' | 'SL';
 export type ProductType = 'CNC' | 'MIS' | 'NRML';
 export type OrderStatus = 'OPEN' | 'EXECUTED' | 'CANCELLED' | 'REJECTED';
 export type Timeframe = '1D' | '1W' | '1M' | '3M' | '1Y';
-export type NavSection = 'terminal' | 'options' | 'markets' | 'portfolio' | 'orders' | 'history' | 'admin';
+export type NavSection =
+  | 'home'
+  | 'terminal'
+  | 'options'
+  | 'markets'
+  | 'portfolio'
+  | 'orders'
+  | 'history'
+  | 'admin';
+
+export type HomeCategory = 'stocks' | 'fno' | 'mutual_funds' | 'commodity' | 'fd';
 
 export type IndexOptionKey = 'NIFTY' | 'BANKNIFTY' | 'FINNIFTY' | 'SENSEX';
 export type OptionType = 'CE' | 'PE';

@@ -368,7 +368,61 @@ export function registerApiRoutes(app: Express): void {
   });
 
   // ---------------- CLIENT MOBILE + EMAIL OTP AUTH ----------------
-  app.post('/api/auth/request-otp', (req, res) => {
+  async function sendMobileSmsOtp(mobile: string, otp: string): Promise<boolean> {
+    const fast2smsKey = process.env.FAST2SMS_API_KEY?.trim();
+    const webhookUrl = process.env.SMS_WEBHOOK_URL?.trim();
+
+    if (fast2smsKey) {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 5000);
+      try {
+        const smsRes = await fetch('https://www.fast2sms.com/dev/bulkV2', {
+          method: 'POST',
+          signal: controller.signal,
+          headers: {
+            authorization: fast2smsKey,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            route: 'otp',
+            variables_values: otp,
+            numbers: mobile,
+          }),
+        });
+        if (smsRes.ok) return true;
+      } catch {
+        // Fallback to preview/webhook if provider fails
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
+
+    if (webhookUrl && /^https?:\/\//i.test(webhookUrl)) {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 5000);
+      try {
+        const hookRes = await fetch(webhookUrl, {
+          method: 'POST',
+          signal: controller.signal,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            mobile: `+91${mobile}`,
+            otp,
+            message: `Your Angel 0ne login OTP is ${otp}. Valid for 5 minutes.`,
+          }),
+        });
+        if (hookRes.ok) return true;
+      } catch {
+        // Fallback cleanly
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
+
+    return false;
+  }
+
+  app.post('/api/auth/request-otp', async (req, res) => {
     const mobile = normalizeIndianMobile(String(req.body?.mobile ?? ''));
     const email = normalizeEmail(String(req.body?.email ?? ''));
     const name = String(req.body?.name ?? '').trim().slice(0, 100);
@@ -393,12 +447,17 @@ export function registerApiRoutes(app: Express): void {
       inviteCode: inviteCode || undefined,
     });
 
+    const smsSent = await sendMobileSmsOtp(mobile, otp);
+
     res.json({
       ok: true,
       mobile,
       email,
-      message: `6-digit OTP sent to +91 ${mobile} and ${email}.`,
-      previewOtp: otp,
+      smsSent,
+      message: smsSent
+        ? `6-digit OTP sent to your mobile +91 ${mobile}.`
+        : `6-digit OTP generated for +91 ${mobile} (${email}).`,
+      ...(smsSent ? {} : { previewOtp: otp }),
     });
   });
 
@@ -453,7 +512,7 @@ export function registerApiRoutes(app: Express): void {
       store.clients.unshift(client);
     } else {
       client.lastLoginAtMs = Date.now();
-      if (challenge.name && client.name === 'Trader') {
+      if (challenge.name && challenge.name.length >= 2) {
         client.name = challenge.name;
       }
     }

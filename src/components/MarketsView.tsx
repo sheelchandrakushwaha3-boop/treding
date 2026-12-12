@@ -6,6 +6,7 @@ import { formatINR, formatMarketCap, formatNumberIN, formatVolumeIN, roundTick }
 interface MarketsViewProps {
   indices: MarketIndex[];
   stocks: StockQuote[];
+  initialSector?: string;
   onTradeStock: (symbol: string, exchange?: 'NSE' | 'BSE') => void;
   onSelectLiveResult: (result: LiveSearchResult) => Promise<void>;
 }
@@ -16,12 +17,17 @@ type MarketExchangeView = 'NSE' | 'BSE';
 export const MarketsView: React.FC<MarketsViewProps> = ({
   indices,
   stocks,
+  initialSector,
   onTradeStock,
   onSelectLiveResult,
 }) => {
   const [filter, setFilter] = useState<MoverFilter>('gainers');
   const [exchangeView, setExchangeView] = useState<MarketExchangeView>('NSE');
-  const [sector, setSector] = useState<string>('ALL');
+  const [sector, setSector] = useState<string>(initialSector || 'ALL');
+
+  useEffect(() => {
+    if (initialSector) setSector(initialSector);
+  }, [initialSector]);
   const [queryText, setQueryText] = useState('');
   const [remoteResults, setRemoteResults] = useState<LiveSearchResult[]>([]);
   const [searchingRemote, setSearchingRemote] = useState(false);

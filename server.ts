@@ -462,6 +462,72 @@ async function startServer() {
     });
   });
 
+  app.get('/api/nse/commodities', async (_req, res) => {
+    try {
+      const [fx, gold, silver, crude, natgas] = await Promise.all([
+        fetchLiveYahooMeta('USDINR=X'),
+        fetchLiveYahooMeta('GC=F'),
+        fetchLiveYahooMeta('SI=F'),
+        fetchLiveYahooMeta('CL=F'),
+        fetchLiveYahooMeta('NG=F'),
+      ]);
+
+      const usdInr = fx?.ltp ?? 86.5;
+      const ounceToTenGram = 10 / 31.1035;
+      const ounceToKg = 1000 / 31.1035;
+
+      const goldPrice = gold ? Math.round(gold.ltp * usdInr * ounceToTenGram) : 111240;
+      const goldPrev = gold ? Math.round(gold.prevClose * usdInr * ounceToTenGram) : 111310;
+      const silverPrice = silver ? Math.round(silver.ltp * usdInr * ounceToKg) : 129800;
+      const silverPrev = silver ? Math.round(silver.prevClose * usdInr * ounceToKg) : 131700;
+      const crudePrice = crude ? Math.round(crude.ltp * usdInr) : 7135;
+      const crudePrev = crude ? Math.round(crude.prevClose * usdInr) : 7569;
+      const gasPrice = natgas ? Number((natgas.ltp * usdInr).toFixed(2)) : 284.5;
+      const gasPrev = natgas ? Number((natgas.prevClose * usdInr).toFixed(2)) : 288.2;
+
+      res.json({
+        ok: true,
+        usdInr,
+        commodities: [
+          {
+            symbol: 'GOLD',
+            name: 'MCX Gold (10g)',
+            unit: 'per 10 gm',
+            price: goldPrice,
+            prevClose: goldPrev,
+            tradeProxySymbol: 'TATAGOLD',
+          },
+          {
+            symbol: 'SILVER',
+            name: 'MCX Silver (1kg)',
+            unit: 'per 1 kg',
+            price: silverPrice,
+            prevClose: silverPrev,
+            tradeProxySymbol: 'GOLDBEES',
+          },
+          {
+            symbol: 'CRUDEOIL',
+            name: 'MCX Crude Oil (1 bbl)',
+            unit: 'per Barrel',
+            price: crudePrice,
+            prevClose: crudePrev,
+            tradeProxySymbol: 'ONGC',
+          },
+          {
+            symbol: 'NATURALGAS',
+            name: 'MCX Natural Gas',
+            unit: 'per mmBtu',
+            price: gasPrice,
+            prevClose: gasPrev,
+            tradeProxySymbol: 'RELIANCE',
+          },
+        ],
+      });
+    } catch {
+      res.status(500).json({ ok: false, commodities: [] });
+    }
+  });
+
   // Live search across ALL NSE (.NS) and BSE (.BO) shares & ETFs
   app.get('/api/nse/search', async (req, res) => {
     const rawQuery = typeof req.query.q === 'string' ? req.query.q.trim() : '';
@@ -741,9 +807,29 @@ async function startServer() {
       server: {
         middlewareMode: true,
         hmr: false,
+        ws: false,
       },
       appType: 'spa',
     });
+
+    app.get('/@vite/client', async (_req, res, next) => {
+      try {
+        const transformed = await vite.transformRequest('/@vite/client');
+        if (!transformed) {
+          next();
+          return;
+        }
+        const cleanClient = transformed.code.replace(
+          'transport.connect(createHMRHandler(handleMessage));',
+          '/* HMR disabled in preview: WebSocket transport skipped */'
+        );
+        res.setHeader('Content-Type', 'application/javascript');
+        res.send(cleanClient);
+      } catch {
+        next();
+      }
+    });
+
     app.use(vite.middlewares);
   }
 

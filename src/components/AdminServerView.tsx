@@ -3,6 +3,7 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  Download,
   Link2,
   Lock,
   LogOut,
@@ -11,8 +12,10 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Send,
   Share2,
   ShieldCheck,
+  Smartphone,
   Trash2,
   Unlock,
   UserCheck,
@@ -25,6 +28,7 @@ import type {
   ServerClientData,
 } from '../types/clientAdmin';
 import { formatDateTimeIST, formatINR } from '../utils/formatters';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface AdminServerViewProps {
   adminToken: string | null;
@@ -58,9 +62,9 @@ export const AdminServerView: React.FC<AdminServerViewProps> = ({
   const [bootstrapLoading, setBootstrapLoading] = useState(true);
   const [hasPasscode, setHasPasscode] = useState(true);
   const [usesEnv, setUsesEnv] = useState(false);
-  const [adminEmail, setAdminEmail] = useState('indrashtraa@gamil.com');
+  const [adminEmail, setAdminEmail] = useState('indrashttraa@gmail.com');
   const [editingAdminEmail, setEditingAdminEmail] = useState(false);
-  const [adminEmailDraft, setAdminEmailDraft] = useState('indrashtraa@gamil.com');
+  const [adminEmailDraft, setAdminEmailDraft] = useState('indrashttraa@gmail.com');
 
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -420,6 +424,44 @@ export const AdminServerView: React.FC<AdminServerViewProps> = ({
     return `${resolvedBaseUrl}/?invite=${encodeURIComponent(code)}`;
   };
 
+  const handleDownloadTwaManifest = () => {
+    const base = resolvedBaseUrl || 'https://your-published-app.run.app';
+    let host = 'your-published-app.run.app';
+    try {
+      host = new URL(base).host;
+    } catch {
+      // fallback host
+    }
+    const twaConfig = {
+      packageId: 'com.angel0ne.trading',
+      host,
+      name: 'Angel 0ne',
+      launcherName: 'Angel 0ne',
+      display: 'standalone',
+      themeColor: '#0f172a',
+      backgroundColor: '#0f172a',
+      startUrl: '/?login=otp',
+      iconUrl: `${base}/pwa-512x512.png`,
+      maskableIconUrl: `${base}/pwa-maskable-512x512.png`,
+      webManifestUrl: `${base}/manifest.webmanifest`,
+      enableNotifications: true,
+      appVersionName: '1.0.0',
+      appVersionCode: 1,
+    };
+    const blob = new Blob([JSON.stringify(twaConfig, null, 2)], {
+      type: 'application/json;charset=utf-8',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'twa-manifest.json';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    onShowToast('success', 'Downloaded twa-manifest.json for Android APK build.');
+  };
+
   const handleSaveShareUrl = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!adminToken || actionBusy) return;
@@ -674,7 +716,8 @@ export const AdminServerView: React.FC<AdminServerViewProps> = ({
               </p>
             )}
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <PWAInstallButton compact label="Download App" />
             <button
               type="button"
               onClick={() => void fetchOverview()}
@@ -761,11 +804,11 @@ export const AdminServerView: React.FC<AdminServerViewProps> = ({
                 <p className="text-xs text-slate-500 dark:text-slate-400">
                   Share this single link in any WhatsApp group or broadcast—every client opens straight to Mobile & Email OTP Login and 1-tap Android App Install.
                 </p>
-                <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
-                  <span className="text-xs font-mono text-sky-700 dark:text-sky-300 truncate">
+                <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-mono text-sky-700 dark:text-sky-300 truncate max-w-full">
                     {universalLoginUrl}
                   </span>
-                  <div className="flex items-center gap-1.5 shrink-0">
+                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                     <button
                       type="button"
                       onClick={() => void handleCopyText('universal', universalLoginUrl)}
@@ -789,6 +832,19 @@ export const AdminServerView: React.FC<AdminServerViewProps> = ({
                       <MessageCircle className="w-3 h-3" />
                       WhatsApp
                     </a>
+                    <a
+                      href={`https://t.me/share/url?url=${encodeURIComponent(
+                        universalLoginUrl
+                      )}&text=${encodeURIComponent(
+                        'Open Angel 0ne Trading App on your Android mobile & log in with Mobile + Email OTP'
+                      )}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md bg-sky-500 text-white hover:bg-sky-600"
+                    >
+                      <Send className="w-3 h-3" />
+                      Telegram
+                    </a>
                     <button
                       type="button"
                       onClick={() =>
@@ -798,7 +854,7 @@ export const AdminServerView: React.FC<AdminServerViewProps> = ({
                           universalLoginUrl
                         )
                       }
-                      className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md bg-sky-600 text-white hover:bg-sky-700"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md bg-slate-800 dark:bg-sky-600 text-white hover:bg-slate-700 dark:hover:bg-sky-500"
                     >
                       <Share2 className="w-3 h-3" />
                       Share
@@ -836,6 +892,29 @@ export const AdminServerView: React.FC<AdminServerViewProps> = ({
                   Tip: Click <strong>Publish</strong> in AI Studio to get a public URL and save it here so clients open the app on any Android phone without login walls.
                 </p>
               </form>
+            </div>
+
+            {/* Android APK Package & WhatsApp/Telegram Builder Helper */}
+            <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-start gap-2.5">
+                <Smartphone className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0 mt-0.5" />
+                <div className="space-y-0.5">
+                  <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                    Android APK File for WhatsApp & Telegram Sharing
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Clients can install directly from Chrome (WebAPK) via the WhatsApp/Telegram link above, or you can export <code className="font-mono">twa-manifest.json</code> and paste your published URL into <a href="https://www.pwabuilder.com" target="_blank" rel="noopener noreferrer" className="text-sky-600 dark:text-sky-400 underline">PWABuilder</a> to generate a signed <code className="font-mono">.apk</code> file.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleDownloadTwaManifest}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 shrink-0"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Download APK Config (twa-manifest.json)
+              </button>
             </div>
           </div>
 
@@ -1069,6 +1148,17 @@ export const AdminServerView: React.FC<AdminServerViewProps> = ({
                             >
                               <MessageCircle className="w-3 h-3" />
                               WhatsApp
+                            </a>
+                            <a
+                              href={`https://t.me/share/url?url=${encodeURIComponent(
+                                linkUrl
+                              )}&text=${encodeURIComponent(shareText)}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium rounded-md bg-sky-500 text-white hover:bg-sky-600"
+                            >
+                              <Send className="w-3 h-3" />
+                              Telegram
                             </a>
                             <a
                               href={safeMailtoHref}

@@ -1,6 +1,24 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
-import { Moon, Pause, Play, RefreshCw, Sun, CheckCircle2, AlertCircle, ShieldCheck, Phone, WifiOff } from 'lucide-react';
+import {
+  Moon,
+  Pause,
+  Play,
+  RefreshCw,
+  Sun,
+  CheckCircle2,
+  AlertCircle,
+  ShieldCheck,
+  Phone,
+  WifiOff,
+  LayoutGrid,
+  UserCircle2,
+  Home,
+  Star,
+  Briefcase,
+  ClipboardList,
+  Wallet,
+} from 'lucide-react';
 import { auth, googleProvider } from './firebase';
 import { createInitialIndices, createInitialStocks } from './data/indianMarket';
 import { getLiveOptionLtp, isOptionSymbol } from './data/indianOptions';
@@ -19,6 +37,8 @@ import {
   TradingState,
 } from './services/tradingService';
 import {
+  HomeCategory,
+  IndexOptionKey,
   LiveSearchResult,
   MarketIndex,
   NavSection,
@@ -43,6 +63,8 @@ import { KycModal } from './components/KycModal';
 import { AdminServerView } from './components/AdminServerView';
 import { TradeHistoryView } from './components/TradeHistoryView';
 import { BrandLogo } from './components/BrandLogo';
+import { GlobalSearchBar } from './components/GlobalSearchBar';
+import { HomeView } from './components/HomeView';
 import { usePWAInstall } from './hooks/usePWAInstall';
 import type { PublicInvitePreview, ServerClientData } from './types/clientAdmin';
 
@@ -86,7 +108,10 @@ function serverClientToTradingState(c: ServerClientData): TradingState {
 }
 
 function TradingAppShell() {
-  const [nav, setNav] = useState<NavSection>('terminal');
+  const [nav, setNav] = useState<NavSection>('home');
+  const [homeCategory, setHomeCategory] = useState<HomeCategory>('stocks');
+  const [marketsInitialSector, setMarketsInitialSector] = useState<string>('ALL');
+  const [optionsInitialIndex, setOptionsInitialIndex] = useState<IndexOptionKey>('NIFTY');
   const [darkMode, setDarkMode] = useState<boolean>(() => {
     try {
       return localStorage.getItem('angel0ne_theme') === 'dark';
@@ -116,6 +141,13 @@ function TradingAppShell() {
   const [otpClient, setOtpClient] = useState<ServerClientData | null>(null);
   const [adminToken, setAdminToken] = useState<string | null>(null);
   const [invitePreview, setInvitePreview] = useState<PublicInvitePreview | null>(null);
+  const [clientLinkMode] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    const params = new URLSearchParams(window.location.search);
+    const loginMode = params.get('login')?.trim().toLowerCase();
+    const code = params.get('invite')?.trim();
+    return loginMode === 'otp' || Boolean(code && /^[A-Z0-9_]{4,32}$/.test(code));
+  });
 
   const { isOnline } = usePWAInstall();
 
@@ -194,6 +226,15 @@ function TradingAppShell() {
         // Ignore invite resolution failure
       });
   }, []);
+
+  // Personalize browser/app title with logged-in client's name
+  useEffect(() => {
+    if (otpClient?.name) {
+      document.title = `${otpClient.name} — Angel 0ne Trading Terminal`;
+    } else {
+      document.title = 'Angel 0ne Trading Terminal';
+    }
+  }, [otpClient]);
 
   // Poll server client record while OTP client session is active so Admin KYC/fund changes reflect promptly
   useEffect(() => {
@@ -734,120 +775,286 @@ function TradingAppShell() {
       ? 'NSE Pre-Open'
       : 'NSE After-Hours';
 
+  const isClientView = clientLinkMode || Boolean(otpClient);
+  const showAdminHomeControls = Boolean(adminToken) && !isClientView;
+
+  const navItems = useMemo(() => {
+    const base: Array<{ id: NavSection; label: string }> = [
+      { id: 'home', label: 'Home' },
+      { id: 'terminal', label: 'Watchlist' },
+      { id: 'portfolio', label: 'Portfolio' },
+      { id: 'orders', label: openOrderCount > 0 ? `Orders (${openOrderCount})` : 'Orders' },
+      { id: 'history', label: 'History' },
+    ];
+    if (!isClientView) {
+      base.push({ id: 'admin', label: 'Admin' });
+    }
+    return base;
+  }, [openOrderCount, isClientView]);
+
+  const handleSelectCategory = (cat: HomeCategory) => {
+    setHomeCategory(cat);
+    if (cat === 'fno') {
+      setNav('options');
+    } else {
+      setNav('home');
+    }
+  };
+
+  const handleOpenOptionsIndex = (indexSymbol: IndexOptionKey) => {
+    setOptionsInitialIndex(indexSymbol);
+    setHomeCategory('fno');
+    setNav('options');
+  };
+
+  const handleScrollToProducts = () => {
+    setHomeCategory('stocks');
+    setNav('home');
+    window.setTimeout(() => {
+      document.getElementById('home-products-section')?.scrollIntoView({ behavior: 'smooth' });
+    }, 60);
+  };
+
+  const profileShortName = otpClient?.name
+    ? otpClient.name.trim().split(/\s+/)[0]
+    : user?.displayName
+    ? user.displayName.trim().split(/\s+/)[0]
+    : 'Profile';
+
+  const profileInitials = otpClient?.name
+    ? otpClient.name
+        .trim()
+        .split(/\s+/)
+        .slice(0, 2)
+        .map((p) => p[0]?.toUpperCase() || '')
+        .join('')
+    : null;
+
+  // First screen for shared client links: require Mobile + Email + OTP verification before opening app
+  if (clientLinkMode && !otpClient) {
+    return (
+      <>
+        <OtpLoginModal
+          isOpen={true}
+          onClose={() => {}}
+          lockMode={true}
+          initialInvite={invitePreview}
+          onAuthenticated={handleOtpAuthenticated}
+        />
+        {toast && (
+          <div
+            role="status"
+            className={`fixed bottom-5 right-5 z-50 max-w-sm px-4 py-3 rounded-xl border shadow-lg flex items-center gap-2.5 text-xs font-medium ${
+              toast.kind === 'success'
+                ? 'bg-white dark:bg-slate-900 border-emerald-200 dark:border-emerald-800 text-slate-900 dark:text-slate-100'
+                : 'bg-white dark:bg-slate-900 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300'
+            }`}
+          >
+            {toast.kind === 'success' ? (
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+            ) : (
+              <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
+            )}
+            <span>{toast.text}</span>
+          </div>
+        )}
+      </>
+    );
+  }
+
+  const categoryTabs: Array<{ id: HomeCategory; label: string; promo?: string }> = [
+    { id: 'stocks', label: 'Stocks' },
+    { id: 'fno', label: 'F&O' },
+    { id: 'mutual_funds', label: 'Mutual Funds', promo: '₹10' },
+    { id: 'commodity', label: 'Commodity' },
+    { id: 'fd', label: 'FD' },
+  ];
+
+  const activeCategoryTab: HomeCategory =
+    nav === 'options' ? 'fno' : nav === 'home' ? homeCategory : 'stocks';
+
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col">
-      {/* Top Bar Contract: 3 zones separated by gap-8 */}
-      <header className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-4 sm:px-6 h-14 flex items-center justify-between gap-8 sticky top-0 z-30">
-        {/* Zone 1: Single-line Brand Logo & Wordmark */}
-        <button
-          type="button"
-          onClick={() => setNav('terminal')}
-          aria-label="Angel 0ne Home"
-          className="shrink-0 cursor-pointer flex items-center"
-        >
-          <BrandLogo />
-        </button>
+      {/* Top Bar: Products / Brand + Live Search Bar + Client Profile */}
+      <header className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-3 sm:px-6 h-14 flex items-center justify-between gap-3 sm:gap-5 sticky top-0 z-30">
+        {/* Left: Products icon button + Desktop Brand */}
+        <div className="flex items-center gap-3 shrink-0">
+          <button
+            type="button"
+            onClick={handleScrollToProducts}
+            aria-label="Products"
+            className="flex flex-col items-center justify-center min-w-[44px] min-h-[44px] text-slate-700 dark:text-slate-200 hover:text-[#194BFF] dark:hover:text-sky-400 transition-colors cursor-pointer"
+          >
+            <LayoutGrid className="w-5 h-5" />
+            <span className="text-[10px] font-medium leading-none mt-0.5 lg:hidden">Products</span>
+          </button>
 
-        {/* Zone 2: Single-line text nav links */}
-        <nav className="hidden lg:flex items-center gap-5 text-sm font-medium">
-          {(
-            [
-              { id: 'terminal', label: 'Terminal' },
-              { id: 'options', label: 'Options' },
-              { id: 'markets', label: 'Markets' },
-              { id: 'portfolio', label: 'Portfolio' },
-              { id: 'orders', label: openOrderCount > 0 ? `Orders (${openOrderCount})` : 'Orders' },
-              { id: 'history', label: 'History' },
-              { id: 'admin', label: 'Admin' },
-            ] as const
-          ).map((item) => {
-            const active = nav === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setNav(item.id)}
-                className={`py-4 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  active
-                    ? 'border-sky-600 dark:border-sky-400 text-slate-900 dark:text-slate-100 font-semibold'
-                    : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-                }`}
-              >
-                {item.label}
-              </button>
-            );
-          })}
-        </nav>
+          <button
+            type="button"
+            onClick={() => handleSelectCategory('stocks')}
+            aria-label="Angel 0ne Home"
+            className="hidden md:inline-flex items-center shrink-0 cursor-pointer"
+          >
+            <BrandLogo />
+          </button>
+        </div>
 
-        {/* Zone 3: 1 primary action */}
-        <div className="flex items-center shrink-0">
+        {/* Center: Live Search Bar at top of screen */}
+        <div className="flex-1 max-w-xl min-w-0">
+          <GlobalSearchBar
+            stocks={stocks}
+            onSelectStock={handleSelectStock}
+            onSelectLiveResult={handleSelectLiveResult}
+            onOpenOptionsIndex={handleOpenOptionsIndex}
+          />
+        </div>
+
+        {/* Right: Desktop Nav + Theme Toggle + Client Profile Logo */}
+        <div className="flex items-center gap-2 sm:gap-4 shrink-0">
+          <nav className="hidden lg:flex items-center gap-4 text-xs font-medium">
+            {navItems.map((item) => {
+              const active = nav === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    if (item.id === 'home') setHomeCategory('stocks');
+                    setNav(item.id);
+                  }}
+                  className={`py-4 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    active
+                      ? 'border-[#194BFF] dark:border-sky-400 text-slate-900 dark:text-slate-100 font-semibold'
+                      : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              );
+            })}
+          </nav>
+
+          <button
+            type="button"
+            onClick={() => setDarkMode((v) => !v)}
+            aria-label="Toggle color theme"
+            className="hidden sm:inline-flex p-2 rounded-lg border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+          >
+            {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+          </button>
+
           <button
             type="button"
             onClick={() => setAccountModalOpen(true)}
-            className="px-4 py-2 text-xs font-semibold text-white bg-slate-900 dark:bg-sky-600 rounded-lg hover:bg-slate-800 dark:hover:bg-sky-500 transition-colors whitespace-nowrap shrink-0 font-mono tabular-nums cursor-pointer"
+            aria-label="Client Profile and Funds"
+            className="flex flex-col lg:flex-row items-center justify-center lg:gap-2 min-w-[44px] min-h-[44px] lg:px-3 lg:py-1.5 lg:rounded-xl lg:border lg:border-slate-200 lg:dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
           >
-            {formatINR(tradingState.account.availableMargin, false)} · Funds
+            {profileInitials ? (
+              <span className="w-7 h-7 rounded-full bg-[#194BFF] text-white text-[11px] font-bold flex items-center justify-center shrink-0">
+                {profileInitials}
+              </span>
+            ) : (
+              <UserCircle2 className="w-6 h-6 text-[#194BFF] dark:text-sky-400 shrink-0" />
+            )}
+            <span className="text-[10px] lg:text-xs font-medium text-slate-700 dark:text-slate-200 leading-none mt-0.5 lg:mt-0 whitespace-nowrap max-w-[68px] truncate">
+              {profileShortName}
+            </span>
           </button>
         </div>
       </header>
 
-      {/* Mobile & Tablet Nav Bar */}
-      <div className="lg:hidden bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-2 py-1.5 flex items-center justify-around gap-1 overflow-x-auto">
-        {(
-          [
-            { id: 'terminal', label: 'Terminal' },
-            { id: 'options', label: 'Options' },
-            { id: 'markets', label: 'Markets' },
-            { id: 'portfolio', label: 'Portfolio' },
-            { id: 'orders', label: 'Orders' },
-            { id: 'history', label: 'History' },
-            { id: 'admin', label: 'Admin' },
-          ] as const
-        ).map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            onClick={() => setNav(item.id)}
-            className={`px-2.5 py-1.5 text-xs font-medium rounded-md whitespace-nowrap shrink-0 ${
-              nav === item.id
-                ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-semibold'
-                : 'text-slate-600 dark:text-slate-400'
-            }`}
-          >
-            {item.label}
-          </button>
-        ))}
-      </div>
+      {/* Category Tabs: Stocks | F&O | Mutual Funds | Commodity | FD */}
+      {(nav === 'home' || nav === 'options') && (
+        <div className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-2 sm:px-6">
+          <div className="max-w-[1440px] mx-auto flex items-center justify-between sm:justify-start sm:gap-8 overflow-x-auto no-scrollbar">
+            {categoryTabs.map((tab) => {
+              const active = activeCategoryTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => handleSelectCategory(tab.id)}
+                  className={`relative pt-3.5 pb-2.5 px-2.5 text-sm font-medium border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    active
+                      ? 'border-[#194BFF] dark:border-sky-400 text-[#194BFF] dark:text-sky-400 font-semibold'
+                      : 'border-transparent text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100'
+                  }`}
+                >
+                  {tab.promo && (
+                    <span className="absolute top-0.5 right-0 px-1.5 py-0.2 bg-rose-600 text-white text-[9px] font-bold rounded-full leading-tight">
+                      {tab.promo}
+                    </span>
+                  )}
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
-      {/* Workspace Market Index Strip & NSE Server Controls */}
-      <div className="bg-white/80 dark:bg-slate-900/70 border-b border-slate-200 dark:border-slate-800 px-4 sm:px-6 py-2">
+      {/* Workspace Market Index Strip (NIFTY Expiry Tue, SENSEX Expiry Thu, BANKNIFTY) & Admin-Only Server Controls */}
+      <div className="bg-white/95 dark:bg-slate-900/80 border-b border-slate-200 dark:border-slate-800 px-3 sm:px-6 py-2">
         <div className="max-w-[1440px] mx-auto flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-5 overflow-x-auto no-scrollbar text-xs font-mono tabular-nums">
+          <div className="flex items-center gap-5 overflow-x-auto no-scrollbar font-mono tabular-nums">
             {indices.map((idx) => {
               const diff = idx.value - idx.prevClose;
               const pct = (diff / idx.prevClose) * 100;
               const up = diff >= 0;
+              const shortLabel =
+                idx.id === 'NIFTY50'
+                  ? 'NIFTY'
+                  : idx.id === 'SENSEX'
+                  ? 'SENSEX'
+                  : idx.id === 'BANKNIFTY'
+                  ? 'BANKNIFTY'
+                  : 'INDIA VIX';
+              const expiryHint =
+                idx.id === 'NIFTY50'
+                  ? 'Expiry Tue'
+                  : idx.id === 'SENSEX'
+                  ? 'Expiry Thu'
+                  : null;
+              const targetOptionKey: IndexOptionKey =
+                idx.id === 'SENSEX'
+                  ? 'SENSEX'
+                  : idx.id === 'BANKNIFTY'
+                  ? 'BANKNIFTY'
+                  : 'NIFTY';
+
               return (
                 <button
                   key={idx.id}
                   type="button"
-                  onClick={() => setNav('options')}
-                  className="flex items-center gap-2 whitespace-nowrap shrink-0 hover:opacity-80 transition-opacity cursor-pointer"
+                  onClick={() => handleOpenOptionsIndex(targetOptionKey)}
+                  className="text-left pr-4 border-r border-slate-200/80 dark:border-slate-800 last:border-r-0 whitespace-nowrap shrink-0 hover:opacity-80 transition-opacity cursor-pointer"
                 >
-                  <span className="font-sans font-semibold text-slate-700 dark:text-slate-300">
-                    {idx.name}
-                  </span>
-                  <span className="font-semibold text-slate-900 dark:text-slate-100">
-                    {formatNumberIN(idx.value)}
-                  </span>
-                  <span
-                    className={
-                      up ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
-                    }
-                  >
-                    {up ? '+' : ''}
-                    {pct.toFixed(2)}%
-                  </span>
+                  <div className="flex items-center gap-2 text-[11px] font-sans">
+                    <span className="font-semibold text-slate-600 dark:text-slate-300">
+                      {shortLabel}
+                    </span>
+                    {expiryHint && (
+                      <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] text-slate-500 dark:text-slate-400">
+                        {expiryHint}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1.5 text-xs mt-0.5">
+                    <span
+                      className={`font-bold ${
+                        up
+                          ? 'text-emerald-600 dark:text-emerald-400'
+                          : 'text-rose-600 dark:text-rose-400'
+                      }`}
+                    >
+                      {formatNumberIN(idx.value)} {up ? '▲' : '▼'}
+                    </span>
+                    <span className="text-slate-600 dark:text-slate-400">
+                      {up ? '+' : ''}
+                      {diff.toFixed(2)} ({up ? '+' : ''}
+                      {pct.toFixed(2)}%)
+                    </span>
+                  </div>
                 </button>
               );
             })}
@@ -866,76 +1073,71 @@ function TradingAppShell() {
               </span>
             )}
 
-            <PWAInstallButton compact />
+            {showAdminHomeControls && (
+              <>
+                <PWAInstallButton compact />
 
-            {otpClient ? (
-              <button
-                type="button"
-                onClick={() => setKycModalOpen(true)}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <ShieldCheck
-                  className={`w-3.5 h-3.5 ${
-                    otpClient.kyc?.status === 'APPROVED'
-                      ? 'text-emerald-600 dark:text-emerald-400'
+                {otpClient ? (
+                  <button
+                    type="button"
+                    onClick={() => setKycModalOpen(true)}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <ShieldCheck
+                      className={`w-3.5 h-3.5 ${
+                        otpClient.kyc?.status === 'APPROVED'
+                          ? 'text-emerald-600 dark:text-emerald-400'
+                          : otpClient.kyc?.status === 'PENDING'
+                          ? 'text-amber-500'
+                          : 'text-sky-600 dark:text-sky-400'
+                      }`}
+                    />
+                    KYC:{' '}
+                    {otpClient.kyc?.status === 'APPROVED'
+                      ? 'Verified'
                       : otpClient.kyc?.status === 'PENDING'
-                      ? 'text-amber-500'
-                      : 'text-sky-600 dark:text-sky-400'
-                  }`}
-                />
-                KYC:{' '}
-                {otpClient.kyc?.status === 'APPROVED'
-                  ? 'Verified'
-                  : otpClient.kyc?.status === 'PENDING'
-                  ? 'Pending'
-                  : otpClient.kyc?.status === 'REJECTED'
-                  ? 'Action Req'
-                  : 'Verify'}
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setOtpModalOpen(true)}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <Phone className="w-3 h-3" />
-                OTP Login / KYC
-              </button>
+                      ? 'Pending'
+                      : otpClient.kyc?.status === 'REJECTED'
+                      ? 'Action Req'
+                      : 'Verify'}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setOtpModalOpen(true)}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <Phone className="w-3 h-3" />
+                    OTP Login / KYC
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={handleManualNseSync}
+                  disabled={syncingNse}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
+                >
+                  <RefreshCw className={`w-3 h-3 ${syncingNse ? 'animate-spin' : ''}`} />
+                  Sync NSE
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setFeedLive((v) => !v)}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
+                >
+                  {feedLive ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
+                  {feedLive ? 'Stream On' : 'Paused'}
+                </button>
+              </>
             )}
-
-            <button
-              type="button"
-              onClick={handleManualNseSync}
-              disabled={syncingNse}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
-            >
-              <RefreshCw className={`w-3 h-3 ${syncingNse ? 'animate-spin' : ''}`} />
-              Sync NSE
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setFeedLive((v) => !v)}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
-            >
-              {feedLive ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
-              {feedLive ? 'Stream On' : 'Paused'}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setDarkMode((v) => !v)}
-              aria-label="Toggle color theme"
-              className="p-1.5 rounded-md border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-            >
-              {darkMode ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
-            </button>
           </div>
         </div>
       </div>
 
       {/* Main Content Viewport */}
-      <main className="flex-1 w-full max-w-[1440px] mx-auto px-4 sm:px-6 py-5 space-y-5">
+      <main className="flex-1 w-full max-w-[1440px] mx-auto px-3 sm:px-6 py-4 sm:py-5 space-y-5 pb-20 lg:pb-6">
         {invitePreview && !otpClient && (
           <div className="bg-white dark:bg-slate-900 border border-sky-200 dark:border-sky-800 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -943,22 +1145,37 @@ function TradingAppShell() {
                 Welcome to Angel 0ne, {invitePreview.name || 'Trader'}
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Install the app on your device and sign in with +91 {invitePreview.mobile} ·{' '}
-                {invitePreview.email} to start live trading & KYC.
+                Sign in with +91 {invitePreview.mobile} · {invitePreview.email} to start live trading.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <PWAInstallButton label="Download App" />
               <button
                 type="button"
                 onClick={() => setOtpModalOpen(true)}
                 className="px-3.5 py-2 text-xs font-semibold text-white bg-sky-600 hover:bg-sky-700 rounded-lg transition-colors"
               >
-                Verify OTP & Complete KYC
+                Verify OTP & Login
               </button>
             </div>
           </div>
         )}
+
+        {nav === 'home' && (
+          <HomeView
+            activeCategory={homeCategory}
+            onCategoryChange={handleSelectCategory}
+            stocks={stocks}
+            indices={indices}
+            onTradeStock={handleSelectStock}
+            onViewAllMarkets={(sec) => {
+              setMarketsInitialSector(sec || 'ALL');
+              setNav('markets');
+            }}
+            onOpenOptions={() => handleOpenOptionsIndex('NIFTY')}
+            onShowToast={showToast}
+          />
+        )}
+
         {nav === 'terminal' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
             {/* Left Rail: Watchlist & Search */}
@@ -1041,6 +1258,7 @@ function TradingAppShell() {
         {nav === 'options' && (
           <OptionChainView
             indices={indices}
+            initialIndexKey={optionsInitialIndex}
             availableMargin={tradingState.account.availableMargin}
             positions={tradingState.positions}
             onSubmitOrder={handleSubmitOrder}
@@ -1052,6 +1270,7 @@ function TradingAppShell() {
           <MarketsView
             indices={indices}
             stocks={stocks}
+            initialSector={marketsInitialSector}
             onTradeStock={handleSelectStock}
             onSelectLiveResult={handleSelectLiveResult}
           />
@@ -1092,7 +1311,7 @@ function TradingAppShell() {
           />
         )}
 
-        {nav === 'admin' && (
+        {nav === 'admin' && !isClientView && (
           <AdminServerView
             adminToken={adminToken}
             onAdminTokenChange={setAdminToken}
@@ -1100,6 +1319,77 @@ function TradingAppShell() {
           />
         )}
       </main>
+
+      {/* Fixed Bottom Navigation Bar (Mobile / Tablet) matching screenshot */}
+      <nav
+        aria-label="Bottom Navigation"
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 h-14 px-1 grid grid-cols-5 items-center"
+      >
+        <button
+          type="button"
+          onClick={() => handleSelectCategory('stocks')}
+          className={`flex flex-col items-center justify-center min-h-[44px] cursor-pointer ${
+            nav === 'home'
+              ? 'text-[#194BFF] dark:text-sky-400 font-semibold'
+              : 'text-slate-500 dark:text-slate-400'
+          }`}
+        >
+          <Home className="w-5 h-5" />
+          <span className="text-[10px] tracking-tight mt-0.5 uppercase">Home</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setNav('terminal')}
+          className={`flex flex-col items-center justify-center min-h-[44px] cursor-pointer ${
+            nav === 'terminal' || nav === 'markets'
+              ? 'text-[#194BFF] dark:text-sky-400 font-semibold'
+              : 'text-slate-500 dark:text-slate-400'
+          }`}
+        >
+          <Star className="w-5 h-5" />
+          <span className="text-[10px] tracking-tight mt-0.5 uppercase">Watchlist</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setNav('portfolio')}
+          className={`flex flex-col items-center justify-center min-h-[44px] cursor-pointer ${
+            nav === 'portfolio'
+              ? 'text-[#194BFF] dark:text-sky-400 font-semibold'
+              : 'text-slate-500 dark:text-slate-400'
+          }`}
+        >
+          <Briefcase className="w-5 h-5" />
+          <span className="text-[10px] tracking-tight mt-0.5 uppercase">Portfolio</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setNav('orders')}
+          className={`flex flex-col items-center justify-center min-h-[44px] cursor-pointer relative ${
+            nav === 'orders' || nav === 'history'
+              ? 'text-[#194BFF] dark:text-sky-400 font-semibold'
+              : 'text-slate-500 dark:text-slate-400'
+          }`}
+        >
+          <ClipboardList className="w-5 h-5" />
+          <span className="text-[10px] tracking-tight mt-0.5 uppercase">Orders</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setAccountModalOpen(true)}
+          className={`flex flex-col items-center justify-center min-h-[44px] cursor-pointer ${
+            accountModalOpen
+              ? 'text-[#194BFF] dark:text-sky-400 font-semibold'
+              : 'text-slate-500 dark:text-slate-400'
+          }`}
+        >
+          <Wallet className="w-5 h-5" />
+          <span className="text-[10px] tracking-tight mt-0.5 uppercase">Account</span>
+        </button>
+      </nav>
 
       {/* Account & Margin Modal */}
       <AccountFundsModal
@@ -1117,6 +1407,8 @@ function TradingAppShell() {
         onOpenKyc={() => setKycModalOpen(true)}
         onOtpSignOut={handleOtpSignOut}
         onFundTransfer={handleFundTransfer}
+        onOpenHistory={() => setNav('history')}
+        onOpenAdmin={!isClientView ? () => setNav('admin') : undefined}
         onResetDemo={async () => {
           const fresh = await resetDemoAccount();
           setTradingState(fresh);

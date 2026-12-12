@@ -18,6 +18,7 @@ import { formatINR, formatNumberIN, roundTick } from '../utils/formatters';
 
 interface OptionChainViewProps {
   indices: MarketIndex[];
+  initialIndexKey?: IndexOptionKey;
   availableMargin: number;
   positions: Position[];
   onSubmitOrder: (input: PlaceOrderInput) => Promise<void>;
@@ -26,15 +27,22 @@ interface OptionChainViewProps {
 
 export const OptionChainView: React.FC<OptionChainViewProps> = ({
   indices,
+  initialIndexKey,
   availableMargin,
   positions,
   onSubmitOrder,
   onOpenFunds,
 }) => {
-  const [indexKey, setIndexKey] = useState<IndexOptionKey>('NIFTY');
+  const [indexKey, setIndexKey] = useState<IndexOptionKey>(initialIndexKey ?? 'NIFTY');
   const [expiryCode, setExpiryCode] = useState<string>(OPTION_EXPIRIES[0].code);
   const [selectedStrike, setSelectedStrike] = useState<number | null>(null);
   const [selectedType, setSelectedType] = useState<OptionType>('CE');
+
+  useEffect(() => {
+    if (initialIndexKey) {
+      setIndexKey(initialIndexKey);
+    }
+  }, [initialIndexKey]);
 
   // Order ticket state
   const [side, setSide] = useState<OrderSide>('BUY');

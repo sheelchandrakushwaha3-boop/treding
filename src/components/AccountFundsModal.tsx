@@ -25,6 +25,8 @@ interface AccountFundsModalProps {
     method: 'UPI' | 'NETBANKING' | 'IMPS'
   ) => Promise<void>;
   onResetDemo: () => Promise<void>;
+  onOpenHistory?: () => void;
+  onOpenAdmin?: () => void;
 }
 
 export const AccountFundsModal: React.FC<AccountFundsModalProps> = ({
@@ -43,6 +45,8 @@ export const AccountFundsModal: React.FC<AccountFundsModalProps> = ({
   onOtpSignOut,
   onFundTransfer,
   onResetDemo,
+  onOpenHistory,
+  onOpenAdmin,
 }) => {
   const [transferType, setTransferType] = useState<'DEPOSIT' | 'WITHDRAW'>('DEPOSIT');
   const [amountInput, setAmountInput] = useState('50000');
@@ -365,6 +369,35 @@ export const AccountFundsModal: React.FC<AccountFundsModalProps> = ({
                   <RotateCcw className="w-3.5 h-3.5" />
                   Reset Demo Portfolio (₹5,00,000)
                 </button>
+              </div>
+            )}
+
+            {(onOpenHistory || onOpenAdmin) && (
+              <div className="flex flex-wrap gap-2 pt-2">
+                {onOpenHistory && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenHistory();
+                    }}
+                    className="flex-1 py-2 px-3 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                  >
+                    Trade History
+                  </button>
+                )}
+                {onOpenAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenAdmin();
+                    }}
+                    className="flex-1 py-2 px-3 text-xs font-semibold text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 rounded-lg hover:bg-sky-50 dark:hover:bg-sky-950/40 cursor-pointer"
+                  >
+                    Admin Server
+                  </button>
+                )}
               </div>
             )}
           </div>
