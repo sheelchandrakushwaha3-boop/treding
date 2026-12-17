@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TradePro | Home</title>
+<style>
+:root{--navy:#111c35;--blue:#2457e6;--bg:#f4f6fa;--muted:#778198;--green:#07965b;--red:#d94a52;--line:#e9edf4}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);font-family:Inter,system-ui,-apple-system,Segoe UI,Arial,sans-serif;color:#182238}
+.app{max-width:480px;margin:auto;min-height:100vh;background:#fff;box-shadow:0 0 30px #1a2b4a12;padding-bottom:78px}
+.top{padding:18px 18px 14px;background:#fff;position:sticky;top:0;z-index:5;border-bottom:1px solid var(--line)}
+.toprow{display:flex;align-items:center;justify-content:space-between}.brand{font-weight:850;font-size:22px;letter-spacing:-.8px;color:var(--navy)}.brand span{color:var(--blue)}
+.actions{display:flex;gap:10px}.circle{border:1px solid var(--line);width:38px;height:38px;border-radius:50%;display:grid;place-items:center;background:#fff;font-size:17px}
+.search{margin-top:16px;display:flex;gap:9px;align-items:center;background:#f3f5f9;border:1px solid #edf0f5;border-radius:12px;padding:12px 14px;color:#7b8497}
+.search input{border:0;outline:0;background:transparent;width:100%;font-size:14px;color:#182238}
+main{padding:16px 16px 24px}.greeting{font-size:13px;color:var(--muted);margin:2px 0 14px}
+.indices{display:grid;grid-template-columns:1fr 1fr;gap:10px}.index{padding:14px;border:1px solid var(--line);border-radius:14px;background:#fff}.index .name{font-size:12px;color:var(--muted);font-weight:650}.index .value{font-size:19px;font-weight:800;margin:7px 0 4px;letter-spacing:-.4px}.positive{color:var(--green)}.negative{color:var(--red)}.change{font-size:12px;font-weight:700}
+.section{margin-top:23px}.sectionhead{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}.sectionhead h2{font-size:16px;margin:0;font-weight:800}.link{font-size:12px;color:var(--blue);font-weight:700;text-decoration:none}
+.card{border:1px solid var(--line);border-radius:15px;background:#fff;padding:14px}
+.market-banner{background:linear-gradient(115deg,#111c35,#203c75);color:#fff;border-radius:16px;padding:17px;display:flex;justify-content:space-between;align-items:center}.market-banner p{margin:5px 0 0;color:#c9d5f0;font-size:12px}.market-banner strong{font-size:15px}.market-pill{font-size:11px;background:#ffffff20;border-radius:20px;padding:7px 10px}
+.shortcuts{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.shortcut{text-align:center;padding:12px 5px;border:1px solid var(--line);border-radius:13px;background:#fff}.shortcut .ico{width:39px;height:39px;border-radius:12px;background:#edf2ff;color:var(--blue);display:grid;place-items:center;margin:0 auto 8px;font-size:19px}.shortcut span{font-size:11px;font-weight:700}
+.tabs{display:flex;gap:7px;overflow:auto;margin-bottom:10px}.tab{white-space:nowrap;border:1px solid var(--line);border-radius:20px;padding:7px 12px;background:#fff;color:#657087;font-size:12px}.tab.active{background:#eaf0ff;color:var(--blue);border-color:#d9e3ff;font-weight:750}
+.stock{display:flex;align-items:center;justify-content:space-between;padding:13px 0;border-bottom:1px solid var(--line)}.stock:last-child{border:0;padding-bottom:0}.stockname{font-weight:750;font-size:13px}.exchange{font-size:10px;color:var(--muted);margin-top:4px}.price{text-align:right;font-weight:800;font-size:13px}.subprice{font-size:11px;margin-top:4px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}.mini{padding:14px;border:1px solid var(--line);border-radius:14px}.mini .label{font-size:11px;color:var(--muted)}.mini .big{font-size:18px;font-weight:800;margin-top:7px}.mini p{font-size:11px;color:var(--muted);margin:5px 0 0}
+.bottom{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:min(480px,100%);height:68px;background:#fff;border-top:1px solid var(--line);display:flex;justify-content:space-around;align-items:center;z-index:10;padding-bottom:env(safe-area-inset-bottom)}
+.navitem{display:flex;flex-direction:column;align-items:center;gap:4px;color:#8992a4;font-size:10px;font-weight:650;min-width:55px}.navitem b{font-size:19px;font-weight:500}.navitem.active{color:var(--blue)}
+.notice{font-size:10px;color:#8992a4;text-align:center;margin:20px 0 0}
+@media(min-width:600px){body{padding:20px 0}.app{border-radius:22px;overflow:hidden}.bottom{bottom:20px;border-radius:0 0 22px 22px}}
+</style></head>
+<body><div class="app">
+<header class="top">
+ <div class="toprow"><div class="brand">TRADE<span>PRO</span></div><div class="actions"><button class="circle" aria-label="Notifications">♧</button><button class="circle" aria-label="Profile">☺</button></div></div>
+ <label class="search">⌕ <input id="search" placeholder="Search stocks, ETFs, indices..." oninput="filterStocks()"><span>⌕</span></label>
+</header>
+<main>
+ <div class="greeting">Good evening · Welcome to your market dashboard</div>
+ <section class="indices">
+  <div class="index"><div class="name">NIFTY 50</div><div class="value" id="nifty">24,765.80</div><div class="change positive">▲ 0.42% <span style="color:#8992a4;font-weight:500">today</span></div></div>
+  <div class="index"><div class="name">SENSEX</div><div class="value">81,925.30</div><div class="change positive">▲ 0.36% <span style="color:#8992a4;font-weight:500">today</span></div></div>
+  <div class="index"><div class="name">BANK NIFTY</div><div class="value">56,120.45</div><div class="change negative">▼ 0.18% <span style="color:#8992a4;font-weight:500">today</span></div></div>
+  <div class="index"><div class="name">INDIA VIX</div><div class="value">14.25</div><div class="change negative">▼ 1.12% <span style="color:#8992a4;font-weight:500">today</span></div></div>
+ </section>
+ <section class="section"><div class="market-banner"><div><strong>Markets at a glance</strong><p>Track indices and market activity</p></div><span class="market-pill">DEMO DATA</span></div></section>
+ <section class="section"><div class="sectionhead"><h2>Quick access</h2><a class="link" href="#" onclick="alert('Demo navigation')">See all</a></div>
+  <div class="shortcuts">
+   <div class="shortcut" onclick="notify('Buy / Sell')"><div class="ico">↕</div><span>Buy / Sell</span></div>
+   <div class="shortcut" onclick="notify('IPO')"><div class="ico">▤</div><span>IPO</span></div>
+   <div class="shortcut" onclick="notify('Mutual Funds')"><div class="ico">◉</div><span>Mutual Funds</span></div>
+   <div class="shortcut" onclick="notify('F&O')"><div class="ico">⌁</div><span>F&O</span></div>
+  </div>
+ </section>
+ <section class="section"><div class="sectionhead"><h2>Market movers</h2><a class="link" href="#" onclick="notify('All market movers')">View all</a></div>
+  <div class="tabs"><button class="tab active" onclick="setTab(this)">Gainers</button><button class="tab" onclick="setTab(this)">Losers</button><button class="tab" onclick="setTab(this)">Most Active</button></div>
+  <div class="card" id="movers">
+   <div class="stock"><div><div class="stockname">TRENT</div><div class="exchange">NSE · Equity</div></div><div><div class="price">₹ 5,842.10</div><div class="subprice positive">+3.24%</div></div></div>
+   <div class="stock"><div><div class="stockname">BEL</div><div class="exchange">NSE · Equity</div></div><div><div class="price">₹ 312.60</div><div class="subprice positive">+2.86%</div></div></div>
+   <div class="stock"><div><div class="stockname">RELIANCE</div><div class="exchange">NSE · Equity</div></div><div><div class="price">₹ 1,284.50</div><div class="subprice positive">+1.42%</div></div></div>
+  </div>
+ </section>
+ <section class="section"><div class="sectionhead"><h2>My watchlist</h2><a class="link" href="#" onclick="notify('Watchlist')">Edit</a></div>
+  <div class="card" id="watchlist">
+   <div class="stock" data-symbol="RELIANCE"><div><div class="stockname">RELIANCE</div><div class="exchange">Reliance Industries · NSE</div></div><div><div class="price">₹ 1,284.50</div><div class="subprice positive">+1.42%</div></div></div>
+   <div class="stock" data-symbol="TCS"><div><div class="stockname">TCS</div><div class="exchange">Tata Consultancy Services · NSE</div></div><div><div class="price">₹ 3,412.80</div><div class="subprice negative">−0.62%</div></div></div>
+   <div class="stock" data-symbol="HDFCBANK"><div><div class="stockname">HDFCBANK</div><div class="exchange">HDFC Bank · NSE</div></div><div><div class="price">₹ 1,692.20</div><div class="subprice positive">+0.78%</div></div></div>
+  </div>
+ </section>
+ <section class="section"><div class="sectionhead"><h2>Portfolio snapshot</h2><a class="link" href="#" onclick="notify('Portfolio')">Details</a></div>
+  <div class="two"><div class="mini"><div class="label">Invested value</div><div class="big">₹ 0.00</div><p>Connect broker account</p></div><div class="mini"><div class="label">Today's P&amp;L</div><div class="big">—</div><p>Live account data unavailable</p></div></div>
+ </section>
+ <div class="notice">Illustrative demo interface · Prices are sample values, not live market data.</div>
+</main>
+<nav class="bottom">
+ <div class="navitem active" onclick="nav(this,'Home')"><b>⌂</b>Home</div>
+ <div class="navitem" onclick="nav(this,'Watchlist')"><b>☆</b>Watchlist</div>
+ <div class="navitem" onclick="nav(this,'Orders')"><b>▣</b>Orders</div>
+ <div class="navitem" onclick="nav(this,'Portfolio')"><b>▥</b>Portfolio</div>
+ <div class="navitem" onclick="nav(this,'Profile')"><b>☺</b>Profile</div>
+</nav></div>
+<script>
+function notify(x){alert(x+' section: demo only. Connect backend/API to enable this feature.')}
+function nav(el,name){document.querySelectorAll('.navitem').forEach(n=>n.classList.remove('active'));el.classList.add('active');if(name!=='Home')notify(name)}
+function setTab(el){document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));el.classList.add('active');}
+function filterStocks(){const q=document.getElementById('search').value.toUpperCase();document.querySelectorAll('#watchlist .stock').forEach(s=>{s.style.display=s.dataset.symbol.includes(q)?'flex':'none'})}
+</script></body></html>

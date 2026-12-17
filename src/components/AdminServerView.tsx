@@ -28,6 +28,11 @@ import type {
   ServerClientData,
 } from '../types/clientAdmin';
 import { formatDateTimeIST, formatINR } from '../utils/formatters';
+import {
+  buildAndroidManifestXml,
+  buildGradleProperties,
+  buildMainActivityKt,
+} from '../utils/androidProjectTemplates';
 import { PWAInstallButton } from './PWAInstallButton';
 
 interface AdminServerViewProps {
@@ -96,6 +101,12 @@ export const AdminServerView: React.FC<AdminServerViewProps> = ({
   });
   const [bulkMode, setBulkMode] = useState(false);
   const [bulkText, setBulkText] = useState('');
+  const [androidPkg, setAndroidPkg] = useState<'com.tradepro.app' | 'com.angel0ne.trading'>(
+    'com.tradepro.app'
+  );
+  const [previewAndroidFile, setPreviewAndroidFile] = useState<
+    'MainActivity.kt' | 'AndroidManifest.xml' | 'gradle.properties' | null
+  >(null);
 
   const [inviteRows, setInviteRows] = useState<InviteDraftRow[]>([
     { id: 'row-1', name: '', mobile: '', email: '' },
@@ -460,6 +471,38 @@ export const AdminServerView: React.FC<AdminServerViewProps> = ({
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
     onShowToast('success', 'Downloaded twa-manifest.json for Android APK build.');
+  };
+
+  const downloadTextFile = (filename: string, content: string, mime = 'text/plain;charset=utf-8') => {
+    const blob = new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    onShowToast('success', `Downloaded ${filename} for Android Studio.`);
+  };
+
+  const getAndroidFileContent = (
+    file: 'MainActivity.kt' | 'AndroidManifest.xml' | 'gradle.properties'
+  ): string => {
+    const base =
+      resolvedBaseUrl ||
+      'https://ais-pre-yaovgocvdwutf5egdm4qyc-921765341444.asia-northeast1.run.app';
+    if (file === 'MainActivity.kt') {
+      return buildMainActivityKt({
+        baseUrl: base,
+        packageName: androidPkg,
+        clientOtpLogin: true,
+      });
+    }
+    if (file === 'AndroidManifest.xml') {
+      return buildAndroidManifestXml('Angel 0ne');
+    }
+    return buildGradleProperties();
   };
 
   const handleSaveShareUrl = async (e: React.FormEvent) => {
@@ -894,27 +937,114 @@ export const AdminServerView: React.FC<AdminServerViewProps> = ({
               </form>
             </div>
 
-            {/* Android APK Package & WhatsApp/Telegram Builder Helper */}
-            <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-start gap-2.5">
-                <Smartphone className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0 mt-0.5" />
-                <div className="space-y-0.5">
-                  <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                    Android APK File for WhatsApp & Telegram Sharing
+            {/* Android APK Package & Native Android Studio Kit */}
+            <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-start gap-2.5">
+                  <Smartphone className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0 mt-0.5" />
+                  <div className="space-y-0.5">
+                    <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                      Android APK & Android Studio Source Kit (Auto-Connected)
+                    </div>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      Download ready-to-build <code className="font-mono">MainActivity.kt</code>, <code className="font-mono">AndroidManifest.xml</code>, and <code className="font-mono">gradle.properties</code> connected live to your Angel 0ne server & OTP login (replaces static TradePro templates).
+                    </p>
                   </div>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                    Clients can install directly from Chrome (WebAPK) via the WhatsApp/Telegram link above, or you can export <code className="font-mono">twa-manifest.json</code> and paste your published URL into <a href="https://www.pwabuilder.com" target="_blank" rel="noopener noreferrer" className="text-sky-600 dark:text-sky-400 underline">PWABuilder</a> to generate a signed <code className="font-mono">.apk</code> file.
-                  </p>
                 </div>
+                <button
+                  type="button"
+                  onClick={handleDownloadTwaManifest}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 shrink-0"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Download twa-manifest.json
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={handleDownloadTwaManifest}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 shrink-0"
-              >
-                <Download className="w-3.5 h-3.5" />
-                Download APK Config (twa-manifest.json)
-              </button>
+
+              <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-[11px] text-slate-600 dark:text-slate-300">
+                    <span className="font-semibold">Package:</span>
+                    <button
+                      type="button"
+                      onClick={() => setAndroidPkg('com.tradepro.app')}
+                      className={`px-2 py-0.5 rounded font-mono border ${
+                        androidPkg === 'com.tradepro.app'
+                          ? 'bg-sky-600 text-white border-sky-600'
+                          : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700'
+                      }`}
+                    >
+                      com.tradepro.app
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAndroidPkg('com.angel0ne.trading')}
+                      className={`px-2 py-0.5 rounded font-mono border ${
+                        androidPkg === 'com.angel0ne.trading'
+                          ? 'bg-sky-600 text-white border-sky-600'
+                          : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700'
+                      }`}
+                    >
+                      com.angel0ne.trading
+                    </button>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {(
+                      ['MainActivity.kt', 'AndroidManifest.xml', 'gradle.properties'] as const
+                    ).map((fileName) => (
+                      <div key={fileName} className="inline-flex items-center rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 overflow-hidden">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPreviewAndroidFile((prev) => (prev === fileName ? null : fileName))
+                          }
+                          className={`px-2 py-1 text-[11px] font-mono ${
+                            previewAndroidFile === fileName
+                              ? 'bg-sky-50 dark:bg-sky-950 text-sky-700 dark:text-sky-300 font-semibold'
+                              : 'text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
+                          }`}
+                        >
+                          {fileName}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void handleCopyText(
+                              `android-${fileName}`,
+                              getAndroidFileContent(fileName)
+                            )
+                          }
+                          title={`Copy ${fileName}`}
+                          className="px-1.5 py-1 border-l border-slate-200 dark:border-slate-700 text-slate-500 hover:text-sky-600"
+                        >
+                          {copiedCode === `android-${fileName}` ? (
+                            <Check className="w-3 h-3 text-emerald-600" />
+                          ) : (
+                            <Copy className="w-3 h-3" />
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            downloadTextFile(fileName, getAndroidFileContent(fileName))
+                          }
+                          title={`Download ${fileName}`}
+                          className="px-1.5 py-1 border-l border-slate-200 dark:border-slate-700 text-slate-500 hover:text-sky-600"
+                        >
+                          <Download className="w-3 h-3" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {previewAndroidFile && (
+                  <pre className="max-h-64 overflow-auto p-3 rounded-md bg-slate-900 text-slate-100 text-[11px] font-mono leading-relaxed">
+                    {getAndroidFileContent(previewAndroidFile)}
+                  </pre>
+                )}
+              </div>
             </div>
           </div>
 

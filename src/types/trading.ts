@@ -1,4 +1,4 @@
-export type Exchange = 'NSE' | 'BSE' | 'NFO' | 'BFO';
+export type Exchange = 'NSE' | 'BSE' | 'NFO' | 'BFO' | 'MCX';
 export type OrderSide = 'BUY' | 'SELL';
 export type OrderType = 'MARKET' | 'LIMIT' | 'SL';
 export type ProductType = 'CNC' | 'MIS' | 'NRML';
@@ -12,6 +12,7 @@ export type NavSection =
   | 'portfolio'
   | 'orders'
   | 'history'
+  | 'account'
   | 'admin';
 
 export type HomeCategory = 'stocks' | 'fno' | 'mutual_funds' | 'commodity' | 'fd';
@@ -109,6 +110,15 @@ export interface MarketIndex {
   prevClose: number;
   high: number;
   low: number;
+}
+
+export interface CommodityQuote {
+  symbol: string;
+  name: string;
+  unit: string;
+  price: number;
+  prevClose: number;
+  tradeProxySymbol: string;
 }
 
 export interface UserAccount {

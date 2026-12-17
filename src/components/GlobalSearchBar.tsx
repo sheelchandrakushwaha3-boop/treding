@@ -5,6 +5,7 @@ import { formatINR, roundTick } from '../utils/formatters';
 
 interface GlobalSearchBarProps {
   stocks: StockQuote[];
+  placeholder?: string;
   onSelectStock: (symbol: string, exchange?: 'NSE' | 'BSE') => void;
   onSelectLiveResult: (result: LiveSearchResult) => Promise<void>;
   onOpenOptionsIndex: (indexSymbol: 'NIFTY' | 'BANKNIFTY' | 'FINNIFTY' | 'SENSEX') => void;
@@ -23,6 +24,7 @@ const INDEX_SHORTCUTS: Array<{
 
 export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
   stocks,
+  placeholder = 'Search for Nifty, Banknifty',
   onSelectStock,
   onSelectLiveResult,
   onOpenOptionsIndex,
@@ -140,7 +142,7 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
             setQuery(e.target.value);
             setOpen(true);
           }}
-          placeholder="Search for Nifty, Banknifty, stocks, ETFs..."
+          placeholder={placeholder}
           aria-label="Search NSE, BSE stocks, ETFs, and F&O indices"
           className="w-full h-10 pl-10 pr-9 text-sm bg-slate-100/90 dark:bg-slate-800/90 border border-slate-200/80 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:bg-white dark:focus:bg-slate-900 focus:ring-2 focus:ring-blue-600/30 transition-colors"
         />

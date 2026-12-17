@@ -19,6 +19,8 @@ import { formatINR, formatNumberIN, roundTick } from '../utils/formatters';
 interface OptionChainViewProps {
   indices: MarketIndex[];
   initialIndexKey?: IndexOptionKey;
+  initialStrike?: number | null;
+  initialOptionType?: OptionType;
   availableMargin: number;
   positions: Position[];
   onSubmitOrder: (input: PlaceOrderInput) => Promise<void>;
@@ -28,6 +30,8 @@ interface OptionChainViewProps {
 export const OptionChainView: React.FC<OptionChainViewProps> = ({
   indices,
   initialIndexKey,
+  initialStrike,
+  initialOptionType,
   availableMargin,
   positions,
   onSubmitOrder,
@@ -35,14 +39,20 @@ export const OptionChainView: React.FC<OptionChainViewProps> = ({
 }) => {
   const [indexKey, setIndexKey] = useState<IndexOptionKey>(initialIndexKey ?? 'NIFTY');
   const [expiryCode, setExpiryCode] = useState<string>(OPTION_EXPIRIES[0].code);
-  const [selectedStrike, setSelectedStrike] = useState<number | null>(null);
-  const [selectedType, setSelectedType] = useState<OptionType>('CE');
+  const [selectedStrike, setSelectedStrike] = useState<number | null>(initialStrike ?? null);
+  const [selectedType, setSelectedType] = useState<OptionType>(initialOptionType ?? 'CE');
 
   useEffect(() => {
     if (initialIndexKey) {
       setIndexKey(initialIndexKey);
     }
-  }, [initialIndexKey]);
+    if (typeof initialStrike === 'number') {
+      setSelectedStrike(initialStrike);
+    }
+    if (initialOptionType) {
+      setSelectedType(initialOptionType);
+    }
+  }, [initialIndexKey, initialStrike, initialOptionType]);
 
   // Order ticket state
   const [side, setSide] = useState<OrderSide>('BUY');
@@ -58,8 +68,16 @@ export const OptionChainView: React.FC<OptionChainViewProps> = ({
     [indexKey, expiryCode, indices]
   );
 
-  // Default to ATM strike when switching index or expiry
+  // Default to ATM strike when switching index or expiry unless explicit initialStrike matches
   useEffect(() => {
+    if (
+      typeof initialStrike === 'number' &&
+      indexKey === initialIndexKey &&
+      chain.rows.some((r) => r.strike === initialStrike)
+    ) {
+      setSelectedStrike(initialStrike);
+      return;
+    }
     setSelectedStrike(chain.atmStrike);
   }, [indexKey, expiryCode]);
 
@@ -83,6 +101,15 @@ export const OptionChainView: React.FC<OptionChainViewProps> = ({
     const totalCeOi = chain.rows.reduce((sum, r) => sum + r.ce.oi, 0);
     const totalPeOi = chain.rows.reduce((sum, r) => sum + r.pe.oi, 0);
     return totalCeOi > 0 ? totalPeOi / totalCeOi : 1;
+  }, [chain]);
+
+  const maxOi = useMemo(() => {
+    let peak = 1;
+    for (const r of chain.rows) {
+      if (r.ce.oi > peak) peak = r.ce.oi;
+      if (r.pe.oi > peak) peak = r.pe.oi;
+    }
+    return peak;
   }, [chain]);
 
   const spotDiff = chain.spot - chain.prevClose;
@@ -249,23 +276,58 @@ export const OptionChainView: React.FC<OptionChainViewProps> = ({
                   const ceChg = row.ce.ltp - row.ce.prevClose;
                   const peChg = row.pe.ltp - row.pe.prevClose;
 
+                  const ceOiPct = Math.min(100, Math.round((row.ce.oi / maxOi) * 100));
+                  const peOiPct = Math.min(100, Math.round((row.pe.oi / maxOi) * 100));
+
                   return (
-                    <tr
-                      key={row.strike}
-                      className={
-                        row.isAtm
-                          ? 'bg-sky-50/60 dark:bg-sky-950/25'
-                          : 'hover:bg-slate-50/80 dark:hover:bg-slate-800/30'
-                      }
-                    >
-                      {/* CALL OI */}
-                      <td
-                        onClick={() => handleSelectLeg(row.strike, 'CE')}
-                        className={`py-2.5 px-2.5 text-right cursor-pointer ${
-                          isCeItm ? 'bg-amber-50/40 dark:bg-amber-950/15' : ''
-                        } ${isCeSelected ? 'ring-1 ring-inset ring-sky-500' : ''}`}
+                    <React.Fragment key={row.strike}>
+                      {row.isAtm && (
+                        <tr className="bg-blue-50/80 dark:bg-sky-950/50 border-y border-blue-200 dark:border-sky-800">
+                          <td colSpan={9} className="py-1.5 px-3 text-center">
+                            <span className="inline-flex items-center gap-2 text-[11px] font-sans font-semibold text-[#194BFF] dark:text-sky-300">
+                              <span>{chain.config.key} Spot</span>
+                              <span className="font-mono tabular-nums font-bold">
+                                {formatNumberIN(chain.spot)}
+                              </span>
+                              <span
+                                className={`font-mono tabular-nums ${
+                                  spotUp
+                                    ? 'text-emerald-600 dark:text-emerald-400'
+                                    : 'text-rose-600 dark:text-rose-400'
+                                }`}
+                              >
+                                ({spotUp ? '+' : ''}
+                                {spotPct.toFixed(2)}%)
+                              </span>
+                              <span className="text-slate-400" aria-hidden="true">
+                                ·
+                              </span>
+                              <span className="text-slate-600 dark:text-slate-300">
+                                PCR {pcr.toFixed(2)}
+                              </span>
+                            </span>
+                          </td>
+                        </tr>
+                      )}
+                      <tr
+                        className={
+                          row.isAtm
+                            ? 'bg-sky-50/60 dark:bg-sky-950/25'
+                            : 'hover:bg-slate-50/80 dark:hover:bg-slate-800/30'
+                        }
                       >
-                        <div className="text-slate-700 dark:text-slate-300">
+                        {/* CALL OI */}
+                        <td
+                          onClick={() => handleSelectLeg(row.strike, 'CE')}
+                          className={`relative py-2.5 px-2.5 text-right cursor-pointer overflow-hidden ${
+                            isCeItm ? 'bg-amber-50/40 dark:bg-amber-950/15' : ''
+                          } ${isCeSelected ? 'ring-1 ring-inset ring-sky-500' : ''}`}
+                        >
+                          <div
+                            className="absolute inset-y-1 right-0 bg-rose-500/12 dark:bg-rose-500/20 pointer-events-none rounded-l"
+                            style={{ width: `${ceOiPct}%` }}
+                          />
+                          <div className="relative text-slate-700 dark:text-slate-300">
                           {(row.ce.oi / 100000).toFixed(1)}
                         </div>
                         <div
@@ -397,15 +459,19 @@ export const OptionChainView: React.FC<OptionChainViewProps> = ({
                       {/* PUT OI */}
                       <td
                         onClick={() => handleSelectLeg(row.strike, 'PE')}
-                        className={`py-2.5 px-2.5 text-left cursor-pointer ${
+                        className={`relative py-2.5 px-2.5 text-left cursor-pointer overflow-hidden ${
                           isPeItm ? 'bg-amber-50/40 dark:bg-amber-950/15' : ''
                         } ${isPeSelected ? 'ring-1 ring-inset ring-sky-500' : ''}`}
                       >
-                        <div className="text-slate-700 dark:text-slate-300">
+                        <div
+                          className="absolute inset-y-1 left-0 bg-emerald-500/12 dark:bg-emerald-500/20 pointer-events-none rounded-r"
+                          style={{ width: `${peOiPct}%` }}
+                        />
+                        <div className="relative text-slate-700 dark:text-slate-300">
                           {(row.pe.oi / 100000).toFixed(1)}
                         </div>
                         <div
-                          className={`text-[10px] ${
+                          className={`relative text-[10px] ${
                             row.pe.oiChgPct >= 0
                               ? 'text-emerald-600 dark:text-emerald-400'
                               : 'text-rose-600 dark:text-rose-400'
@@ -415,7 +481,8 @@ export const OptionChainView: React.FC<OptionChainViewProps> = ({
                           {row.pe.oiChgPct}%
                         </div>
                       </td>
-                    </tr>
+                      </tr>
+                    </React.Fragment>
                   );
                 })}
               </tbody>

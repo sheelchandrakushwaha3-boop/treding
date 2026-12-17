@@ -335,7 +335,8 @@ export function calculateRequiredMargin(
   exchange?: Exchange
 ): number {
   const gross = qty * price;
-  const isFno = exchange === 'NFO' || exchange === 'BFO' || product === 'NRML';
+  const isFno =
+    exchange === 'NFO' || exchange === 'BFO' || exchange === 'MCX' || product === 'NRML';
 
   if (isFno) {
     const openPos = existingPositions.find(
@@ -404,7 +405,11 @@ export async function executeTradeOrder(
     return { nextState: state, result: { ok: false, message: 'Enter a valid trigger price for Stop Loss order.' } };
   }
 
-  const isFno = input.exchange === 'NFO' || input.exchange === 'BFO' || input.product === 'NRML';
+  const isFno =
+    input.exchange === 'NFO' ||
+    input.exchange === 'BFO' ||
+    input.exchange === 'MCX' ||
+    input.product === 'NRML';
 
   // Validate CNC SELL holdings (equity delivery only)
   const existingHolding = state.holdings.find((h) => h.symbol === input.symbol);

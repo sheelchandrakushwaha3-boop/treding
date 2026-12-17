@@ -11,13 +11,6 @@ import {
   ShieldCheck,
   Phone,
   WifiOff,
-  LayoutGrid,
-  UserCircle2,
-  Home,
-  Star,
-  Briefcase,
-  ClipboardList,
-  Wallet,
 } from 'lucide-react';
 import { auth, googleProvider } from './firebase';
 import { createInitialIndices, createInitialStocks } from './data/indianMarket';
@@ -37,11 +30,13 @@ import {
   TradingState,
 } from './services/tradingService';
 import {
+  CommodityQuote,
   HomeCategory,
   IndexOptionKey,
   LiveSearchResult,
   MarketIndex,
   NavSection,
+  OptionType,
   OrderRecord,
   Position,
   StockQuote,
@@ -65,6 +60,7 @@ import { TradeHistoryView } from './components/TradeHistoryView';
 import { BrandLogo } from './components/BrandLogo';
 import { GlobalSearchBar } from './components/GlobalSearchBar';
 import { HomeView } from './components/HomeView';
+import { AccountView } from './components/AccountView';
 import { usePWAInstall } from './hooks/usePWAInstall';
 import type { PublicInvitePreview, ServerClientData } from './types/clientAdmin';
 
@@ -87,6 +83,8 @@ interface NseStreamPayload {
   type?: string;
   stocks: StockQuote[];
   indices: MarketIndex[];
+  commodities?: CommodityQuote[];
+  usdInr?: number;
   status?: NseServerStatus;
 }
 
@@ -112,6 +110,8 @@ function TradingAppShell() {
   const [homeCategory, setHomeCategory] = useState<HomeCategory>('stocks');
   const [marketsInitialSector, setMarketsInitialSector] = useState<string>('ALL');
   const [optionsInitialIndex, setOptionsInitialIndex] = useState<IndexOptionKey>('NIFTY');
+  const [optionsInitialStrike, setOptionsInitialStrike] = useState<number | null>(null);
+  const [optionsInitialType, setOptionsInitialType] = useState<OptionType>('CE');
   const [darkMode, setDarkMode] = useState<boolean>(() => {
     try {
       return localStorage.getItem('angel0ne_theme') === 'dark';
@@ -124,6 +124,9 @@ function TradingAppShell() {
   const [serverStatus, setServerStatus] = useState<NseServerStatus | null>(null);
   const [stocks, setStocks] = useState<StockQuote[]>(() => createInitialStocks());
   const [indices, setIndices] = useState<MarketIndex[]>(() => createInitialIndices());
+  const [commodities, setCommodities] = useState<CommodityQuote[]>([]);
+  const [usdInr, setUsdInr] = useState<number>(86.5);
+  const [mobileTerminalPane, setMobileTerminalPane] = useState<'watchlist' | 'chart'>('watchlist');
   const [selectedSymbol, setSelectedSymbol] = useState<string>('RELIANCE');
   const [exchange, setExchange] = useState<'NSE' | 'BSE'>('NSE');
   const [pickedPrice, setPickedPrice] = useState<number | null>(null);
@@ -297,6 +300,12 @@ function TradingAppShell() {
       if (Array.isArray(payload.indices) && payload.indices.length > 0) {
         setIndices(payload.indices);
       }
+      if (Array.isArray(payload.commodities) && payload.commodities.length > 0) {
+        setCommodities(payload.commodities);
+      }
+      if (typeof payload.usdInr === 'number' && payload.usdInr > 0) {
+        setUsdInr(payload.usdInr);
+      }
       if (payload.status) {
         setServerStatus(payload.status);
       }
@@ -452,13 +461,65 @@ function TradingAppShell() {
 
     connectWebSocket();
 
+    const refreshOnVisible = () => {
+      if (document.visibilityState === 'visible') {
+        fetch('/api/nse/snapshot')
+          .then((res) => (res.ok ? res.json() : null))
+          .then((data: NseStreamPayload | null) => {
+            if (!cancelled && data) handleServerMarketPayload(data);
+          })
+          .catch(() => {
+            // Stream reconnect handles fallback
+          });
+      }
+    };
+    document.addEventListener('visibilitychange', refreshOnVisible);
+
     return () => {
       cancelled = true;
+      document.removeEventListener('visibilitychange', refreshOnVisible);
       if (reconnectTimer !== null) window.clearTimeout(reconnectTimer);
       ws?.close();
       sse?.close();
     };
   }, [feedLive, handleServerMarketPayload]);
+
+  // Automatic silent app-version upgrade check when new build goes live
+  const initialBuildIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    let active = true;
+    const checkVersion = async () => {
+      try {
+        const res = await fetch('/api/app/version', { cache: 'no-store' });
+        if (!res.ok) return;
+        const data = (await res.json()) as { ok?: boolean; buildId?: string };
+        if (!active || !data?.buildId) return;
+        if (initialBuildIdRef.current === null) {
+          initialBuildIdRef.current = data.buildId;
+          return;
+        }
+        if (initialBuildIdRef.current !== data.buildId) {
+          initialBuildIdRef.current = data.buildId;
+          window.location.reload();
+        }
+      } catch {
+        // Ignore transient offline error
+      }
+    };
+    void checkVersion();
+    const timer = window.setInterval(() => {
+      void checkVersion();
+    }, 60_000);
+    const onFocus = () => {
+      if (document.visibilityState === 'visible') void checkVersion();
+    };
+    document.addEventListener('visibilitychange', onFocus);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onFocus);
+    };
+  }, []);
 
   const handleManualNseSync = async () => {
     if (syncingNse) return;
@@ -502,6 +563,7 @@ function TradingAppShell() {
       setExchange(targetExchange);
     }
     setPickedPrice(null);
+    setMobileTerminalPane('chart');
     setNav('terminal');
   };
 
@@ -542,6 +604,7 @@ function TradingAppShell() {
         setSelectedSymbol(loadedStock.symbol);
         setExchange(data.exchange ?? result.exchange);
         setPickedPrice(null);
+        setMobileTerminalPane('chart');
         setNav('terminal');
       } catch {
         showToast('error', `Network error loading ${result.symbol}.`);
@@ -784,7 +847,7 @@ function TradingAppShell() {
       { id: 'terminal', label: 'Watchlist' },
       { id: 'portfolio', label: 'Portfolio' },
       { id: 'orders', label: openOrderCount > 0 ? `Orders (${openOrderCount})` : 'Orders' },
-      { id: 'history', label: 'History' },
+      { id: 'account', label: 'Account' },
     ];
     if (!isClientView) {
       base.push({ id: 'admin', label: 'Admin' });
@@ -794,15 +857,24 @@ function TradingAppShell() {
 
   const handleSelectCategory = (cat: HomeCategory) => {
     setHomeCategory(cat);
-    if (cat === 'fno') {
-      setNav('options');
-    } else {
-      setNav('home');
-    }
+    setNav('home');
   };
 
   const handleOpenOptionsIndex = (indexSymbol: IndexOptionKey) => {
     setOptionsInitialIndex(indexSymbol);
+    setOptionsInitialStrike(null);
+    setHomeCategory('fno');
+    setNav('options');
+  };
+
+  const handleOpenOptionsContract = (
+    indexSymbol: IndexOptionKey,
+    strike: number,
+    optionType: OptionType
+  ) => {
+    setOptionsInitialIndex(indexSymbol);
+    setOptionsInitialStrike(strike);
+    setOptionsInitialType(optionType);
     setHomeCategory('fno');
     setNav('options');
   };
@@ -877,7 +949,7 @@ function TradingAppShell() {
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col">
       {/* Top Bar: Products / Brand + Live Search Bar + Client Profile */}
       <header className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-3 sm:px-6 h-14 flex items-center justify-between gap-3 sm:gap-5 sticky top-0 z-30">
-        {/* Left: Products icon button + Desktop Brand */}
+        {/* Left: Angel One Products icon button + Desktop Brand */}
         <div className="flex items-center gap-3 shrink-0">
           <button
             type="button"
@@ -885,7 +957,39 @@ function TradingAppShell() {
             aria-label="Products"
             className="flex flex-col items-center justify-center min-w-[44px] min-h-[44px] text-slate-700 dark:text-slate-200 hover:text-[#194BFF] dark:hover:text-sky-400 transition-colors cursor-pointer"
           >
-            <LayoutGrid className="w-5 h-5" />
+            <svg viewBox="0 0 24 24" className="w-5 h-5" aria-hidden="true">
+              <rect
+                x="3.5"
+                y="3.5"
+                width="7"
+                height="7"
+                rx="1.6"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.7"
+              />
+              <rect
+                x="13.5"
+                y="3.5"
+                width="7"
+                height="7"
+                rx="1.6"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.7"
+              />
+              <circle cx="7" cy="17" r="3.4" fill="#194BFF" />
+              <rect
+                x="13.5"
+                y="13.5"
+                width="7"
+                height="7"
+                rx="1.6"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.7"
+              />
+            </svg>
             <span className="text-[10px] font-medium leading-none mt-0.5 lg:hidden">Products</span>
           </button>
 
@@ -903,6 +1007,11 @@ function TradingAppShell() {
         <div className="flex-1 max-w-xl min-w-0">
           <GlobalSearchBar
             stocks={stocks}
+            placeholder={
+              activeCategoryTab === 'fno'
+                ? 'Search for Reliance, Tata'
+                : 'Search for Nifty, Banknifty'
+            }
             onSelectStock={handleSelectStock}
             onSelectLiveResult={handleSelectLiveResult}
             onOpenOptionsIndex={handleOpenOptionsIndex}
@@ -945,16 +1054,36 @@ function TradingAppShell() {
 
           <button
             type="button"
-            onClick={() => setAccountModalOpen(true)}
+            onClick={() => setNav('account')}
             aria-label="Client Profile and Funds"
-            className="flex flex-col lg:flex-row items-center justify-center lg:gap-2 min-w-[44px] min-h-[44px] lg:px-3 lg:py-1.5 lg:rounded-xl lg:border lg:border-slate-200 lg:dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+            className={`relative flex flex-col lg:flex-row items-center justify-center lg:gap-2 min-w-[44px] min-h-[44px] lg:px-3 lg:py-1.5 lg:rounded-xl lg:border transition-colors cursor-pointer ${
+              nav === 'account'
+                ? 'lg:border-[#194BFF] lg:bg-blue-50/60 dark:lg:bg-sky-950/40 text-[#194BFF] dark:text-sky-400'
+                : 'lg:border-slate-200 lg:dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
+            }`}
           >
             {profileInitials ? (
               <span className="w-7 h-7 rounded-full bg-[#194BFF] text-white text-[11px] font-bold flex items-center justify-center shrink-0">
                 {profileInitials}
               </span>
             ) : (
-              <UserCircle2 className="w-6 h-6 text-[#194BFF] dark:text-sky-400 shrink-0" />
+              <span className="relative inline-flex items-center justify-center">
+                <svg viewBox="0 0 26 26" className="w-6 h-6 text-[#194BFF] dark:text-sky-400" aria-hidden="true">
+                  <circle cx="13" cy="13" r="10.2" fill="none" stroke="currentColor" strokeWidth="1.4" opacity="0.28" />
+                  <circle cx="13" cy="10" r="3.4" fill="none" stroke="currentColor" strokeWidth="1.6" />
+                  <path
+                    d="M6.8 20.5a6.5 6.5 0 0 1 12.4 0"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.6"
+                    strokeLinecap="round"
+                  />
+                </svg>
+                <span
+                  className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-rose-500 ring-2 ring-white dark:ring-slate-900"
+                  aria-hidden="true"
+                />
+              </span>
             )}
             <span className="text-[10px] lg:text-xs font-medium text-slate-700 dark:text-slate-200 leading-none mt-0.5 lg:mt-0 whitespace-nowrap max-w-[68px] truncate">
               {profileShortName}
@@ -1011,7 +1140,7 @@ function TradingAppShell() {
                   : 'INDIA VIX';
               const expiryHint =
                 idx.id === 'NIFTY50'
-                  ? 'Expiry Tue'
+                  ? 'Expiry Tomorrow'
                   : idx.id === 'SENSEX'
                   ? 'Expiry Thu'
                   : null;
@@ -1030,11 +1159,17 @@ function TradingAppShell() {
                   className="text-left pr-4 border-r border-slate-200/80 dark:border-slate-800 last:border-r-0 whitespace-nowrap shrink-0 hover:opacity-80 transition-opacity cursor-pointer"
                 >
                   <div className="flex items-center gap-2 text-[11px] font-sans">
-                    <span className="font-semibold text-slate-600 dark:text-slate-300">
+                    <span className="font-semibold text-slate-700 dark:text-slate-200">
                       {shortLabel}
                     </span>
                     {expiryHint && (
-                      <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] text-slate-500 dark:text-slate-400">
+                      <span
+                        className={`px-1.5 py-0.5 rounded-[5px] text-[10px] font-medium ${
+                          idx.id === 'NIFTY50'
+                            ? 'bg-[#e2f4f0] dark:bg-emerald-950/60 text-[#00876b] dark:text-emerald-300'
+                            : 'bg-[#eceeff] dark:bg-indigo-950/60 text-[#405be8] dark:text-indigo-300'
+                        }`}
+                      >
                         {expiryHint}
                       </span>
                     )}
@@ -1043,8 +1178,8 @@ function TradingAppShell() {
                     <span
                       className={`font-bold ${
                         up
-                          ? 'text-emerald-600 dark:text-emerald-400'
-                          : 'text-rose-600 dark:text-rose-400'
+                          ? 'text-[#009b7c] dark:text-emerald-400'
+                          : 'text-[#e24d50] dark:text-rose-400'
                       }`}
                     >
                       {formatNumberIN(idx.value)} {up ? '▲' : '▼'}
@@ -1166,66 +1301,112 @@ function TradingAppShell() {
             onCategoryChange={handleSelectCategory}
             stocks={stocks}
             indices={indices}
+            commodities={commodities}
+            usdInr={usdInr}
+            clientName={otpClient?.name || user?.displayName || tradingState.account.displayName}
+            availableMargin={tradingState.account.availableMargin}
+            watchlistSymbols={tradingState.account.watchlist}
+            holdings={tradingState.holdings}
+            positions={tradingState.positions}
             onTradeStock={handleSelectStock}
             onViewAllMarkets={(sec) => {
               setMarketsInitialSector(sec || 'ALL');
               setNav('markets');
             }}
             onOpenOptions={() => handleOpenOptionsIndex('NIFTY')}
+            onOpenWatchlist={() => {
+              setMobileTerminalPane('watchlist');
+              setNav('terminal');
+            }}
+            onOpenPortfolio={() => setNav('portfolio')}
+            onOpenOptionsContract={handleOpenOptionsContract}
+            onSubmitOrder={handleSubmitOrder}
             onShowToast={showToast}
           />
         )}
 
         {nav === 'terminal' && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-            {/* Left Rail: Watchlist & Search */}
-            <div className="lg:col-span-3">
-              <WatchlistSidebar
-                stocks={stocks}
-                watchlist={tradingState.account.watchlist}
-                selectedSymbol={activeStock.symbol}
-                activeExchange={exchange}
-                onSelectSymbol={(sym, ex) => {
-                  setSelectedSymbol(sym);
-                  if (ex) setExchange(ex);
-                  setPickedPrice(null);
-                }}
-                onSelectLiveResult={handleSelectLiveResult}
-                onToggleWatchlist={handleToggleWatchlist}
-              />
+          <div className="space-y-3 lg:space-y-0">
+            {/* Mobile Watchlist / Chart Switcher */}
+            <div className="lg:hidden grid grid-cols-2 gap-1.5 p-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl">
+              <button
+                type="button"
+                onClick={() => setMobileTerminalPane('watchlist')}
+                className={`py-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
+                  mobileTerminalPane === 'watchlist'
+                    ? 'bg-[#194BFF] text-white'
+                    : 'text-slate-600 dark:text-slate-300'
+                }`}
+              >
+                Watchlist ({tradingState.account.watchlist.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setMobileTerminalPane('chart')}
+                className={`py-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
+                  mobileTerminalPane === 'chart'
+                    ? 'bg-[#194BFF] text-white'
+                    : 'text-slate-600 dark:text-slate-300'
+                }`}
+              >
+                {activeStock.symbol} · {formatINR(displayLtp)}
+              </button>
             </div>
 
-            {/* Center Stage: Quote Header + Chart + Market Depth */}
-            <div className="lg:col-span-6 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 sm:p-5 space-y-5">
-              {/* Stock Quote Header */}
-              <div className="flex flex-wrap items-start justify-between gap-4">
-                <div className="space-y-1">
-                  <div className="flex items-baseline gap-2.5">
-                    <h1 className="font-display text-xl sm:text-2xl font-bold text-slate-900 dark:text-slate-100">
-                      {activeStock.symbol}
-                    </h1>
-                    <span className="text-xs text-slate-500 dark:text-slate-400">
-                      {exchange} <span aria-hidden="true">·</span> {activeStock.sector}
-                    </span>
-                  </div>
-                  <p className="text-xs text-slate-600 dark:text-slate-400">{activeStock.name}</p>
-                </div>
-
-                <div className="text-right font-mono tabular-nums">
-                  <div className="text-2xl font-bold text-slate-900 dark:text-slate-100">
-                    {formatINR(displayLtp)}
-                  </div>
-                  <div
-                    className={`text-xs font-semibold ${
-                      isUp ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
-                    }`}
-                  >
-                    {isUp ? '+' : ''}
-                    {priceChange.toFixed(2)} ({isUp ? '+' : ''}
-                    {priceChangePct.toFixed(2)}%) today
-                  </div>
-                </div>
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+              {/* Left Rail: Watchlist & Search */}
+              <div className={`lg:col-span-3 ${mobileTerminalPane === 'chart' ? 'hidden lg:block' : ''}`}>
+                <WatchlistSidebar
+                  stocks={stocks}
+                  watchlist={tradingState.account.watchlist}
+                  selectedSymbol={activeStock.symbol}
+                  activeExchange={exchange}
+                  onSelectSymbol={(sym, ex) => {
+                    setSelectedSymbol(sym);
+                    if (ex) setExchange(ex);
+                    setPickedPrice(null);
+                    setMobileTerminalPane('chart');
+                  }}
+                  onSelectLiveResult={handleSelectLiveResult}
+                  onToggleWatchlist={handleToggleWatchlist}
+                />
               </div>
+
+              {/* Center Stage: Quote Header + Chart + Market Depth */}
+              <div
+                className={`lg:col-span-6 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 sm:p-5 space-y-5 ${
+                  mobileTerminalPane === 'watchlist' ? 'hidden lg:block' : ''
+                }`}
+              >
+                {/* Stock Quote Header */}
+                <div className="flex flex-wrap items-start justify-between gap-4">
+                  <div className="space-y-1">
+                    <div className="flex items-baseline gap-2.5">
+                      <h1 className="font-display text-xl sm:text-2xl font-bold text-slate-900 dark:text-slate-100">
+                        {activeStock.symbol}
+                      </h1>
+                      <span className="text-xs text-slate-500 dark:text-slate-400">
+                        {exchange} <span aria-hidden="true">·</span> {activeStock.sector}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-600 dark:text-slate-400">{activeStock.name}</p>
+                  </div>
+
+                  <div className="text-right font-mono tabular-nums">
+                    <div className="text-2xl font-bold text-slate-900 dark:text-slate-100">
+                      {formatINR(displayLtp)}
+                    </div>
+                    <div
+                      className={`text-xs font-semibold ${
+                        isUp ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
+                      }`}
+                    >
+                      {isUp ? '+' : ''}
+                      {priceChange.toFixed(2)} ({isUp ? '+' : ''}
+                      {priceChangePct.toFixed(2)}%) today
+                    </div>
+                  </div>
+                </div>
 
               {/* Interactive Candlestick / Area Chart */}
               <PriceChart stock={activeStock} exchange={exchange} />
@@ -1239,7 +1420,11 @@ function TradingAppShell() {
             </div>
 
             {/* Right Rail: Order Execution Pad */}
-            <div className="lg:col-span-3 lg:sticky lg:top-20">
+            <div
+              className={`lg:col-span-3 lg:sticky lg:top-20 ${
+                mobileTerminalPane === 'watchlist' ? 'hidden lg:block' : ''
+              }`}
+            >
               <OrderPad
                 stock={activeStock}
                 exchange={exchange}
@@ -1252,6 +1437,7 @@ function TradingAppShell() {
                 onOpenFunds={() => setAccountModalOpen(true)}
               />
             </div>
+            </div>
           </div>
         )}
 
@@ -1259,6 +1445,8 @@ function TradingAppShell() {
           <OptionChainView
             indices={indices}
             initialIndexKey={optionsInitialIndex}
+            initialStrike={optionsInitialStrike}
+            initialOptionType={optionsInitialType}
             availableMargin={tradingState.account.availableMargin}
             positions={tradingState.positions}
             onSubmitOrder={handleSubmitOrder}
@@ -1302,6 +1490,34 @@ function TradingAppShell() {
           />
         )}
 
+        {nav === 'account' && (
+          <AccountView
+            user={user}
+            otpClient={otpClient}
+            displayName={tradingState.account.displayName}
+            availableMargin={tradingState.account.availableMargin}
+            usedMargin={tradingState.account.usedMargin}
+            transactions={tradingState.transactions}
+            darkMode={darkMode}
+            onToggleTheme={() => setDarkMode((v) => !v)}
+            onGoogleSignIn={handleGoogleSignIn}
+            onSignOut={handleSignOut}
+            onOpenOtpLogin={() => setOtpModalOpen(true)}
+            onOpenKyc={() => setKycModalOpen(true)}
+            onOtpSignOut={handleOtpSignOut}
+            onFundTransfer={handleFundTransfer}
+            onResetDemo={async () => {
+              const fresh = await resetDemoAccount();
+              setTradingState(fresh);
+              showToast('success', 'Demo portfolio reset to ₹5,00,000 capital.');
+            }}
+            onOpenHistory={() => setNav('history')}
+            onOpenOrders={() => setNav('orders')}
+            onOpenPortfolio={() => setNav('portfolio')}
+            onOpenAdmin={!isClientView ? () => setNav('admin') : undefined}
+          />
+        )}
+
         {nav === 'history' && (
           <TradeHistoryView
             orders={tradingState.orders}
@@ -1320,7 +1536,7 @@ function TradingAppShell() {
         )}
       </main>
 
-      {/* Fixed Bottom Navigation Bar (Mobile / Tablet) matching screenshot */}
+      {/* Fixed Bottom Navigation Bar (Mobile / Tablet) matching Angel One screenshots */}
       <nav
         aria-label="Bottom Navigation"
         className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 h-14 px-1 grid grid-cols-5 items-center"
@@ -1331,23 +1547,63 @@ function TradingAppShell() {
           className={`flex flex-col items-center justify-center min-h-[44px] cursor-pointer ${
             nav === 'home'
               ? 'text-[#194BFF] dark:text-sky-400 font-semibold'
-              : 'text-slate-500 dark:text-slate-400'
+              : 'text-slate-600 dark:text-slate-400'
           }`}
         >
-          <Home className="w-5 h-5" />
+          {nav === 'home' ? (
+            <svg viewBox="0 0 24 24" className="w-5 h-5" aria-hidden="true">
+              <path
+                d="M12 3.2L4.2 9.4a1.5 1.5 0 0 0-.5 1.2v8.2A1.7 1.7 0 0 0 5.4 20.5h13.2a1.7 1.7 0 0 0 1.7-1.7v-8.2a1.5 1.5 0 0 0-.5-1.2L12 3.2z"
+                fill="currentColor"
+              />
+              <circle cx="12" cy="14" r="1.8" className="fill-white dark:fill-slate-900" />
+            </svg>
+          ) : (
+            <svg viewBox="0 0 24 24" className="w-5 h-5" aria-hidden="true">
+              <path
+                d="M12 3.8L4.5 9.8v8.9c0 .7.6 1.3 1.3 1.3h12.4c.7 0 1.3-.6 1.3-1.3V9.8L12 3.8z"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.7"
+                strokeLinejoin="round"
+              />
+              <circle cx="12" cy="14" r="1.4" fill="currentColor" />
+            </svg>
+          )}
           <span className="text-[10px] tracking-tight mt-0.5 uppercase">Home</span>
         </button>
 
         <button
           type="button"
-          onClick={() => setNav('terminal')}
+          onClick={() => {
+            setMobileTerminalPane('watchlist');
+            setNav('terminal');
+          }}
           className={`flex flex-col items-center justify-center min-h-[44px] cursor-pointer ${
             nav === 'terminal' || nav === 'markets'
               ? 'text-[#194BFF] dark:text-sky-400 font-semibold'
-              : 'text-slate-500 dark:text-slate-400'
+              : 'text-slate-600 dark:text-slate-400'
           }`}
         >
-          <Star className="w-5 h-5" />
+          <svg viewBox="0 0 24 24" className="w-5 h-5" aria-hidden="true">
+            <rect
+              x="3.8"
+              y="3.8"
+              width="16.4"
+              height="16.4"
+              rx="3.2"
+              fill={nav === 'terminal' || nav === 'markets' ? 'currentColor' : 'none'}
+              stroke="currentColor"
+              strokeWidth="1.7"
+            />
+            <path
+              d="M12 7.5l1.35 2.75 3.05.45-2.2 2.15.52 3.02L12 14.44l-2.72 1.43.52-3.02-2.2-2.15 3.05-.45L12 7.5z"
+              fill="none"
+              stroke={nav === 'terminal' || nav === 'markets' ? '#FFFFFF' : 'currentColor'}
+              strokeWidth="1.4"
+              strokeLinejoin="round"
+            />
+          </svg>
           <span className="text-[10px] tracking-tight mt-0.5 uppercase">Watchlist</span>
         </button>
 
@@ -1357,10 +1613,24 @@ function TradingAppShell() {
           className={`flex flex-col items-center justify-center min-h-[44px] cursor-pointer ${
             nav === 'portfolio'
               ? 'text-[#194BFF] dark:text-sky-400 font-semibold'
-              : 'text-slate-500 dark:text-slate-400'
+              : 'text-slate-600 dark:text-slate-400'
           }`}
         >
-          <Briefcase className="w-5 h-5" />
+          <svg viewBox="0 0 24 24" className="w-5 h-5" aria-hidden="true">
+            <path
+              d="M3.5 6.8A1.8 1.8 0 0 1 5.3 5h4.1l1.7 2h7.6a1.8 1.8 0 0 1 1.8 1.8v8.4a1.8 1.8 0 0 1-1.8 1.8H5.3a1.8 1.8 0 0 1-1.8-1.8V6.8z"
+              fill={nav === 'portfolio' ? 'currentColor' : 'none'}
+              stroke="currentColor"
+              strokeWidth="1.7"
+              strokeLinejoin="round"
+            />
+            <path
+              d="M8.5 13h7"
+              stroke={nav === 'portfolio' ? '#FFFFFF' : 'currentColor'}
+              strokeWidth="1.6"
+              strokeLinecap="round"
+            />
+          </svg>
           <span className="text-[10px] tracking-tight mt-0.5 uppercase">Portfolio</span>
         </button>
 
@@ -1370,23 +1640,66 @@ function TradingAppShell() {
           className={`flex flex-col items-center justify-center min-h-[44px] cursor-pointer relative ${
             nav === 'orders' || nav === 'history'
               ? 'text-[#194BFF] dark:text-sky-400 font-semibold'
-              : 'text-slate-500 dark:text-slate-400'
+              : 'text-slate-600 dark:text-slate-400'
           }`}
         >
-          <ClipboardList className="w-5 h-5" />
+          <svg viewBox="0 0 24 24" className="w-5 h-5" aria-hidden="true">
+            <rect
+              x="5.5"
+              y="4.5"
+              width="13"
+              height="15.5"
+              rx="2.2"
+              fill={nav === 'orders' || nav === 'history' ? 'currentColor' : 'none'}
+              stroke="currentColor"
+              strokeWidth="1.7"
+            />
+            <path
+              d="M9.2 4.5h5.6v1.8a1 1 0 0 1-1 1h-3.6a1 1 0 0 1-1-1V4.5z"
+              fill={nav === 'orders' || nav === 'history' ? '#FFFFFF' : 'none'}
+              stroke={nav === 'orders' || nav === 'history' ? '#FFFFFF' : 'currentColor'}
+              strokeWidth="1.5"
+            />
+          </svg>
           <span className="text-[10px] tracking-tight mt-0.5 uppercase">Orders</span>
         </button>
 
         <button
           type="button"
-          onClick={() => setAccountModalOpen(true)}
+          onClick={() => setNav('account')}
           className={`flex flex-col items-center justify-center min-h-[44px] cursor-pointer ${
-            accountModalOpen
+            nav === 'account'
               ? 'text-[#194BFF] dark:text-sky-400 font-semibold'
-              : 'text-slate-500 dark:text-slate-400'
+              : 'text-slate-600 dark:text-slate-400'
           }`}
         >
-          <Wallet className="w-5 h-5" />
+          <svg viewBox="0 0 24 24" className="w-5 h-5" aria-hidden="true">
+            <rect
+              x="3.5"
+              y="5.5"
+              width="16.5"
+              height="13.5"
+              rx="2.4"
+              fill={nav === 'account' ? 'currentColor' : 'none'}
+              stroke="currentColor"
+              strokeWidth="1.7"
+            />
+            <path
+              d="M15.5 10.2h4.8v4h-4.8a1.5 1.5 0 0 1-1.5-1.5v-1a1.5 1.5 0 0 1 1.5-1.5z"
+              fill={nav === 'account' ? '#FFFFFF' : 'none'}
+              stroke={nav === 'account' ? '#FFFFFF' : 'currentColor'}
+              strokeWidth="1.5"
+            />
+            <text
+              x="7.2"
+              y="15.2"
+              fontSize="8.5"
+              fontWeight="700"
+              fill={nav === 'account' ? '#FFFFFF' : 'currentColor'}
+            >
+              ₹
+            </text>
+          </svg>
           <span className="text-[10px] tracking-tight mt-0.5 uppercase">Account</span>
         </button>
       </nav>

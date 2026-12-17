@@ -15,6 +15,7 @@ import {
 } from './src/data/indianMarket.ts';
 import type {
   CandlePoint,
+  CommodityQuote,
   LiveSearchResult,
   MarketIndex,
   StockQuote,
@@ -74,13 +75,120 @@ const quoteSnapshotCache = new Map<
   { ts: number; ltp: number; prevClose: number; chart: YahooChartResponse | null }
 >();
 
+const APP_BUILD_ID = `v2.5.${Date.now().toString(36)}`;
+
 let stocksState: StockQuote[] = createInitialStocks();
 let indicesState: MarketIndex[] = createInitialIndices();
+let usdInrState = 86.5;
+let commoditiesState: CommodityQuote[] = [
+  {
+    symbol: 'GOLD',
+    name: 'MCX Gold (10g)',
+    unit: 'per 10 gm',
+    price: 111240,
+    prevClose: 111310,
+    tradeProxySymbol: 'TATAGOLD',
+  },
+  {
+    symbol: 'SILVER',
+    name: 'MCX Silver (1kg)',
+    unit: 'per 1 kg',
+    price: 129800,
+    prevClose: 131700,
+    tradeProxySymbol: 'GOLDBEES',
+  },
+  {
+    symbol: 'CRUDEOIL',
+    name: 'MCX Crude Oil (1 bbl)',
+    unit: 'per Barrel',
+    price: 7135,
+    prevClose: 7569,
+    tradeProxySymbol: 'ONGC',
+  },
+  {
+    symbol: 'NATURALGAS',
+    name: 'MCX Natural Gas',
+    unit: 'per mmBtu',
+    price: 284.5,
+    prevClose: 288.2,
+    tradeProxySymbol: 'RELIANCE',
+  },
+];
 let tickCount = 0;
 let lastRealSyncAt: number | null = null;
 let syncedSymbolsCount = 0;
 let upstreamSource = 'NSE Server (Initializing)';
 let syncInProgress = false;
+
+function tickCommodities(items: CommodityQuote[]): CommodityQuote[] {
+  return items.map((c) => {
+    const pct = (Math.random() - 0.495) * 0.0014;
+    const raw = Math.max(1, c.price * (1 + pct));
+    const nextPrice = c.symbol === 'NATURALGAS' ? Number(raw.toFixed(2)) : Math.round(raw);
+    return {
+      ...c,
+      price: nextPrice,
+    };
+  });
+}
+
+async function syncRealCommodities(): Promise<number> {
+  try {
+    const [fx, gold, silver, crude, natgas] = await Promise.all([
+      fetchLiveYahooMeta('USDINR=X'),
+      fetchLiveYahooMeta('GC=F'),
+      fetchLiveYahooMeta('SI=F'),
+      fetchLiveYahooMeta('CL=F'),
+      fetchLiveYahooMeta('NG=F'),
+    ]);
+
+    if (fx?.ltp) usdInrState = fx.ltp;
+    const usdInr = usdInrState;
+    const ounceToTenGram = 10 / 31.1035;
+    const ounceToKg = 1000 / 31.1035;
+    let synced = 0;
+
+    commoditiesState = commoditiesState.map((item) => {
+      if (item.symbol === 'GOLD' && gold) {
+        synced++;
+        return {
+          ...item,
+          price: Math.round(gold.ltp * usdInr * ounceToTenGram),
+          prevClose: Math.round(gold.prevClose * usdInr * ounceToTenGram),
+        };
+      }
+      if (item.symbol === 'SILVER' && silver) {
+        synced++;
+        return {
+          ...item,
+          price: Math.round(silver.ltp * usdInr * ounceToKg),
+          prevClose: Math.round(silver.prevClose * usdInr * ounceToKg),
+        };
+      }
+      if (item.symbol === 'CRUDEOIL' && crude) {
+        synced++;
+        return {
+          ...item,
+          price: Math.round(crude.ltp * usdInr),
+          prevClose: Math.round(crude.prevClose * usdInr),
+        };
+      }
+      if (item.symbol === 'NATURALGAS' && natgas) {
+        synced++;
+        return {
+          ...item,
+          price: Number((natgas.ltp * usdInr).toFixed(2)),
+          prevClose: Number((natgas.prevClose * usdInr).toFixed(2)),
+        };
+      }
+      return item;
+    });
+
+    return synced;
+  } catch {
+    return 0;
+  }
+}
 
 function getIstMarketInfo(): { session: 'PRE_OPEN' | 'OPEN' | 'CLOSED'; istTime: string } {
   const now = new Date();
@@ -362,6 +470,8 @@ async function syncRealNseQuotes(): Promise<number> {
       );
     }
 
+      updatedCount += await syncRealCommodities();
+
     if (updatedCount > 0) {
       lastRealSyncAt = Date.now();
       syncedSymbolsCount = updatedCount;
@@ -412,6 +522,8 @@ async function startServer() {
       type: 'nse:tick',
       stocks: stocksState,
       indices: indicesState,
+      commodities: commoditiesState,
+      usdInr: usdInrState,
       status: getStatusPayload(getConnectedCount()),
     });
 
@@ -432,9 +544,16 @@ async function startServer() {
         type: 'nse:snapshot',
         stocks: stocksState,
         indices: indicesState,
+        commodities: commoditiesState,
+        usdInr: usdInrState,
         status: getStatusPayload(getConnectedCount()),
       })
     );
+  });
+
+  app.get('/api/app/version', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ ok: true, buildId: APP_BUILD_ID, serverTime: Date.now() });
   });
 
   // REST Endpoints for NSE Live Server
@@ -446,6 +565,8 @@ async function startServer() {
     res.json({
       stocks: stocksState,
       indices: indicesState,
+      commodities: commoditiesState,
+      usdInr: usdInrState,
       status: getStatusPayload(getConnectedCount()),
     });
   });
@@ -459,73 +580,18 @@ async function startServer() {
       status: getStatusPayload(getConnectedCount()),
       stocks: stocksState,
       indices: indicesState,
+      commodities: commoditiesState,
+      usdInr: usdInrState,
     });
   });
 
   app.get('/api/nse/commodities', async (_req, res) => {
-    try {
-      const [fx, gold, silver, crude, natgas] = await Promise.all([
-        fetchLiveYahooMeta('USDINR=X'),
-        fetchLiveYahooMeta('GC=F'),
-        fetchLiveYahooMeta('SI=F'),
-        fetchLiveYahooMeta('CL=F'),
-        fetchLiveYahooMeta('NG=F'),
-      ]);
-
-      const usdInr = fx?.ltp ?? 86.5;
-      const ounceToTenGram = 10 / 31.1035;
-      const ounceToKg = 1000 / 31.1035;
-
-      const goldPrice = gold ? Math.round(gold.ltp * usdInr * ounceToTenGram) : 111240;
-      const goldPrev = gold ? Math.round(gold.prevClose * usdInr * ounceToTenGram) : 111310;
-      const silverPrice = silver ? Math.round(silver.ltp * usdInr * ounceToKg) : 129800;
-      const silverPrev = silver ? Math.round(silver.prevClose * usdInr * ounceToKg) : 131700;
-      const crudePrice = crude ? Math.round(crude.ltp * usdInr) : 7135;
-      const crudePrev = crude ? Math.round(crude.prevClose * usdInr) : 7569;
-      const gasPrice = natgas ? Number((natgas.ltp * usdInr).toFixed(2)) : 284.5;
-      const gasPrev = natgas ? Number((natgas.prevClose * usdInr).toFixed(2)) : 288.2;
-
-      res.json({
-        ok: true,
-        usdInr,
-        commodities: [
-          {
-            symbol: 'GOLD',
-            name: 'MCX Gold (10g)',
-            unit: 'per 10 gm',
-            price: goldPrice,
-            prevClose: goldPrev,
-            tradeProxySymbol: 'TATAGOLD',
-          },
-          {
-            symbol: 'SILVER',
-            name: 'MCX Silver (1kg)',
-            unit: 'per 1 kg',
-            price: silverPrice,
-            prevClose: silverPrev,
-            tradeProxySymbol: 'GOLDBEES',
-          },
-          {
-            symbol: 'CRUDEOIL',
-            name: 'MCX Crude Oil (1 bbl)',
-            unit: 'per Barrel',
-            price: crudePrice,
-            prevClose: crudePrev,
-            tradeProxySymbol: 'ONGC',
-          },
-          {
-            symbol: 'NATURALGAS',
-            name: 'MCX Natural Gas',
-            unit: 'per mmBtu',
-            price: gasPrice,
-            prevClose: gasPrev,
-            tradeProxySymbol: 'RELIANCE',
-          },
-        ],
-      });
-    } catch {
-      res.status(500).json({ ok: false, commodities: [] });
-    }
+    await syncRealCommodities();
+    res.json({
+      ok: true,
+      usdInr: usdInrState,
+      commodities: commoditiesState,
+    });
   });
 
   // Live search across ALL NSE (.NS) and BSE (.BO) shares & ETFs
@@ -782,6 +848,8 @@ async function startServer() {
         type: 'nse:snapshot',
         stocks: stocksState,
         indices: indicesState,
+        commodities: commoditiesState,
+        usdInr: usdInrState,
         status: getStatusPayload(getConnectedCount()),
       })}\n\n`
     );
@@ -846,11 +914,12 @@ async function startServer() {
     void syncRealNseQuotes();
   }, 20_000);
 
-  // Authoritative server-side NSE tick broadcast (every 1.2s)
+  // Authoritative server-side NSE + MCX tick broadcast (every 1.2s)
   setInterval(() => {
     tickCount += 1;
     indicesState = tickIndices(indicesState);
     stocksState = tickStocks(stocksState, tickCount);
+    commoditiesState = tickCommodities(commoditiesState);
     broadcastTick();
   }, 1200);
 }
