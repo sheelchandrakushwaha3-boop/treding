@@ -106,7 +106,27 @@ function serverClientToTradingState(c: ServerClientData): TradingState {
 }
 
 function TradingAppShell() {
-  const [nav, setNav] = useState<NavSection>('home');
+  const [routeFlags] = useState(() => {
+    if (typeof window === 'undefined') {
+      return { isAdminRoute: false, isStrictClientRoute: false };
+    }
+    const pathname = window.location.pathname.toLowerCase();
+    const params = new URLSearchParams(window.location.search);
+    const loginMode = params.get('login')?.trim().toLowerCase();
+    const code = params.get('invite')?.trim();
+    const isAdminRoute = pathname === '/admin' || pathname.startsWith('/admin/');
+    const isStrictClientRoute =
+      pathname === '/client' ||
+      pathname.startsWith('/client/') ||
+      pathname === '/open' ||
+      loginMode === 'otp' ||
+      Boolean(code && /^[A-Z0-9_]{4,32}$/.test(code));
+    return { isAdminRoute, isStrictClientRoute };
+  });
+
+  const { isAdminRoute, isStrictClientRoute } = routeFlags;
+  const [showAdminGate, setShowAdminGate] = useState<boolean>(() => isAdminRoute);
+  const [nav, setNav] = useState<NavSection>(() => (isAdminRoute ? 'admin' : 'home'));
   const [homeCategory, setHomeCategory] = useState<HomeCategory>('stocks');
   const [marketsInitialSector, setMarketsInitialSector] = useState<string>('ALL');
   const [optionsInitialIndex, setOptionsInitialIndex] = useState<IndexOptionKey>('NIFTY');
@@ -144,13 +164,6 @@ function TradingAppShell() {
   const [otpClient, setOtpClient] = useState<ServerClientData | null>(null);
   const [adminToken, setAdminToken] = useState<string | null>(null);
   const [invitePreview, setInvitePreview] = useState<PublicInvitePreview | null>(null);
-  const [clientLinkMode] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return false;
-    const params = new URLSearchParams(window.location.search);
-    const loginMode = params.get('login')?.trim().toLowerCase();
-    const code = params.get('invite')?.trim();
-    return loginMode === 'otp' || Boolean(code && /^[A-Z0-9_]{4,32}$/.test(code));
-  });
 
   const { isOnline } = usePWAInstall();
 
@@ -240,40 +253,47 @@ function TradingAppShell() {
   }, [otpClient]);
 
   // Poll server client record while OTP client session is active so Admin KYC/fund changes reflect promptly
+  const refreshClientMe = useCallback(async () => {
+    if (!clientToken) return;
+    try {
+      const res = await fetch('/api/client/me', {
+        headers: { Authorization: `Bearer ${clientToken}` },
+      });
+      if (res.status === 401) {
+        setClientToken(null);
+        setOtpClient(null);
+        setTradingState(loadDemoState());
+        return;
+      }
+      if (!res.ok) return;
+      const data = (await res.json()) as { ok?: boolean; client?: ServerClientData };
+      if (data.ok && data.client) {
+        const prevStatus = otpClientRef.current?.kyc?.status;
+        setOtpClient(data.client);
+        setTradingState(serverClientToTradingState(data.client));
+        if (prevStatus !== 'APPROVED' && data.client.kyc?.status === 'APPROVED') {
+          showToast(
+            'success',
+            `KYC Approved! Welcome ${data.client.name}, your Angel 0ne account is now active.`
+          );
+        }
+      }
+    } catch {
+      // Ignore polling blip
+    }
+  }, [clientToken, showToast]);
+
+  const kycPendingPolling = otpClient?.kyc?.status === 'PENDING';
   useEffect(() => {
     if (!clientToken) return;
-    let active = true;
-    const refreshClient = async () => {
-      try {
-        const res = await fetch('/api/client/me', {
-          headers: { Authorization: `Bearer ${clientToken}` },
-        });
-        if (res.status === 401) {
-          if (active) {
-            setClientToken(null);
-            setOtpClient(null);
-            setTradingState(loadDemoState());
-          }
-          return;
-        }
-        if (!res.ok) return;
-        const data = (await res.json()) as { ok?: boolean; client?: ServerClientData };
-        if (active && data.ok && data.client) {
-          setOtpClient(data.client);
-          setTradingState(serverClientToTradingState(data.client));
-        }
-      } catch {
-        // Ignore polling blip
-      }
-    };
+    const intervalMs = kycPendingPolling ? 5000 : 8000;
     const timer = window.setInterval(() => {
-      void refreshClient();
-    }, 8000);
+      void refreshClientMe();
+    }, intervalMs);
     return () => {
-      active = false;
       window.clearInterval(timer);
     };
-  }, [clientToken]);
+  }, [clientToken, kycPendingPolling, refreshClientMe]);
 
   // Subscribe to Firestore live state when signed in
   const uid = user?.uid ?? null;
@@ -820,14 +840,20 @@ function TradingAppShell() {
     setOtpClient(client);
     setTradingState(serverClientToTradingState(client));
     setInvitePreview(null);
-    showToast('success', `Welcome ${client.name}. Live client account connected.`);
+    if (client.kyc?.status === 'APPROVED') {
+      showToast('success', `Welcome ${client.name}. Your Angel 0ne trading account is open.`);
+    } else if (client.kyc?.status === 'PENDING') {
+      showToast('success', `OTP verified, ${client.name}. Checking your KYC verification status.`);
+    } else {
+      showToast('success', `Mobile & Email verified, ${client.name}. Please complete KYC to open your account.`);
+    }
   };
 
   const handleOtpSignOut = () => {
     setClientToken(null);
     setOtpClient(null);
     setTradingState(loadDemoState());
-    showToast('success', 'Signed out of OTP client account.');
+    showToast('success', 'Signed out of client account.');
   };
 
   const openOrderCount = tradingState.orders.filter((o) => o.status === 'OPEN').length;
@@ -838,7 +864,7 @@ function TradingAppShell() {
       ? 'NSE Pre-Open'
       : 'NSE After-Hours';
 
-  const isClientView = clientLinkMode || Boolean(otpClient);
+  const isClientView = isStrictClientRoute || Boolean(otpClient);
   const showAdminHomeControls = Boolean(adminToken) && !isClientView;
 
   const navItems = useMemo(() => {
@@ -902,8 +928,64 @@ function TradingAppShell() {
         .join('')
     : null;
 
-  // First screen for shared client links: require Mobile + Email + OTP verification before opening app
-  if (clientLinkMode && !otpClient) {
+  const toastBanner = toast ? (
+    <div
+      role="status"
+      className={`fixed bottom-5 right-5 z-50 max-w-sm px-4 py-3 rounded-xl border shadow-lg flex items-center gap-2.5 text-xs font-medium ${
+        toast.kind === 'success'
+          ? 'bg-white dark:bg-slate-900 border-emerald-200 dark:border-emerald-800 text-slate-900 dark:text-slate-100'
+          : 'bg-white dark:bg-slate-900 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300'
+      }`}
+    >
+      {toast.kind === 'success' ? (
+        <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+      ) : (
+        <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
+      )}
+      <span>{toast.text}</span>
+    </div>
+  ) : null;
+
+  // Dedicated Admin login gate when visiting /admin or clicking Admin Server Login on root /
+  if ((isAdminRoute || (showAdminGate && !isStrictClientRoute)) && !adminToken) {
+    return (
+      <div className="min-h-screen bg-slate-50 dark:bg-slate-950 px-4 py-8 flex flex-col items-center justify-center gap-4">
+        <div className="w-full max-w-md space-y-3">
+          <div className="flex items-center justify-between">
+            <BrandLogo />
+            {!isAdminRoute && (
+              <button
+                type="button"
+                onClick={() => setShowAdminGate(false)}
+                className="text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-[#194BFF] underline cursor-pointer"
+              >
+                ← Back to Client Login
+              </button>
+            )}
+          </div>
+          <AdminServerView
+            adminToken={adminToken}
+            onAdminTokenChange={(nextToken) => {
+              setAdminToken(nextToken);
+              if (nextToken) {
+                setShowAdminGate(false);
+                setNav('admin');
+              }
+            }}
+            onShowToast={showToast}
+          />
+        </div>
+        {toastBanner}
+      </div>
+    );
+  }
+
+  // Default public link (/) & simple client link (/client, ?login=otp, ?invite=CODE):
+  // Enforce Mobile + Email OTP Login -> KYC Submission -> Admin Verification before opening trading account
+  const clientOnboardingGateActive =
+    !isAdminRoute && (!adminToken || isStrictClientRoute) && (!user || isStrictClientRoute);
+
+  if (clientOnboardingGateActive && !otpClient) {
     return (
       <>
         <OtpLoginModal
@@ -912,24 +994,31 @@ function TradingAppShell() {
           lockMode={true}
           initialInvite={invitePreview}
           onAuthenticated={handleOtpAuthenticated}
+          onOpenAdminMode={!isStrictClientRoute ? () => setShowAdminGate(true) : undefined}
         />
-        {toast && (
-          <div
-            role="status"
-            className={`fixed bottom-5 right-5 z-50 max-w-sm px-4 py-3 rounded-xl border shadow-lg flex items-center gap-2.5 text-xs font-medium ${
-              toast.kind === 'success'
-                ? 'bg-white dark:bg-slate-900 border-emerald-200 dark:border-emerald-800 text-slate-900 dark:text-slate-100'
-                : 'bg-white dark:bg-slate-900 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300'
-            }`}
-          >
-            {toast.kind === 'success' ? (
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-            ) : (
-              <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
-            )}
-            <span>{toast.text}</span>
-          </div>
-        )}
+        {toastBanner}
+      </>
+    );
+  }
+
+  if (clientOnboardingGateActive && otpClient && otpClient.kyc?.status !== 'APPROVED') {
+    return (
+      <>
+        <KycModal
+          isOpen={true}
+          onClose={() => {}}
+          lockMode={true}
+          clientToken={clientToken}
+          client={otpClient}
+          onKycUpdated={(updated) => {
+            setOtpClient(updated);
+            setTradingState(serverClientToTradingState(updated));
+          }}
+          onOpenOtpLogin={handleOtpSignOut}
+          onRefreshStatus={refreshClientMe}
+          onLogout={handleOtpSignOut}
+        />
+        {toastBanner}
       </>
     );
   }

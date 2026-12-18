@@ -10,6 +10,7 @@ interface OtpLoginModalProps {
   lockMode?: boolean;
   initialInvite?: PublicInvitePreview | null;
   onAuthenticated: (token: string, client: ServerClientData) => void;
+  onOpenAdminMode?: () => void;
 }
 
 export const OtpLoginModal: React.FC<OtpLoginModalProps> = ({
@@ -18,6 +19,7 @@ export const OtpLoginModal: React.FC<OtpLoginModalProps> = ({
   lockMode = false,
   initialInvite,
   onAuthenticated,
+  onOpenAdminMode,
 }) => {
   const [step, setStep] = useState<'request' | 'verify'>('request');
   const [mobile, setMobile] = useState('');
@@ -157,6 +159,18 @@ export const OtpLoginModal: React.FC<OtpLoginModalProps> = ({
           </button>
         )}
       </div>
+
+      {lockMode && (
+        <div className="px-5 py-2.5 bg-slate-50 dark:bg-slate-950/70 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between text-[11px] font-medium shrink-0">
+          <span className="text-[#194BFF] dark:text-sky-400 font-semibold">
+            1. Mobile &amp; Email OTP
+          </span>
+          <span className="text-slate-300 dark:text-slate-700">→</span>
+          <span className="text-slate-400 dark:text-slate-500">2. Submit KYC</span>
+          <span className="text-slate-300 dark:text-slate-700">→</span>
+          <span className="text-slate-400 dark:text-slate-500">3. Verified &amp; Open</span>
+        </div>
+      )}
 
       <div className="p-5 space-y-4 overflow-y-auto">
         {error && (
@@ -351,6 +365,21 @@ export const OtpLoginModal: React.FC<OtpLoginModalProps> = ({
               Using on Android? Install for 1-tap access:
             </span>
             <PWAInstallButton compact label="Install App" />
+          </div>
+        )}
+
+        {lockMode && onOpenAdminMode && (
+          <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+            <span className="text-[11px] text-slate-400 dark:text-slate-500">
+              Broker / Operations Team?
+            </span>
+            <button
+              type="button"
+              onClick={onOpenAdminMode}
+              className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:text-[#194BFF] dark:hover:text-sky-400 underline cursor-pointer"
+            >
+              Admin Server Login
+            </button>
           </div>
         )}
       </div>

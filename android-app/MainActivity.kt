@@ -27,7 +27,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 class MainActivity : ComponentActivity() {
 
     companion object {
-        private const val APP_URL = "https://ais-pre-yaovgocvdwutf5egdm4qyc-921765341444.asia-northeast1.run.app/?login=otp"
+        private const val APP_URL = "https://ais-pre-yaovgocvdwutf5egdm4qyc-921765341444.asia-northeast1.run.app/client"
     }
 
     private lateinit var webView: WebView

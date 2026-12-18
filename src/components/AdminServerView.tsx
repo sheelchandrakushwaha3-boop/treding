@@ -428,7 +428,8 @@ export const AdminServerView: React.FC<AdminServerViewProps> = ({
     return window.location.origin.replace('https://ais-dev-', 'https://ais-pre-');
   }, [shareBaseUrl]);
 
-  const universalLoginUrl = resolvedBaseUrl ? `${resolvedBaseUrl}/?login=otp` : '/?login=otp';
+  const universalLoginUrl = resolvedBaseUrl ? `${resolvedBaseUrl}/client` : '/client';
+  const adminConsoleUrl = resolvedBaseUrl ? `${resolvedBaseUrl}/admin` : '/admin';
 
   const buildInviteUrl = (code: string) => {
     if (!resolvedBaseUrl) return `/?invite=${encodeURIComponent(code)}`;
@@ -451,7 +452,7 @@ export const AdminServerView: React.FC<AdminServerViewProps> = ({
       display: 'standalone',
       themeColor: '#0f172a',
       backgroundColor: '#0f172a',
-      startUrl: '/?login=otp',
+      startUrl: '/client',
       iconUrl: `${base}/pwa-512x512.png`,
       maskableIconUrl: `${base}/pwa-maskable-512x512.png`,
       webManifestUrl: `${base}/manifest.webmanifest`,
@@ -842,10 +843,10 @@ export const AdminServerView: React.FC<AdminServerViewProps> = ({
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-end">
               <div className="lg:col-span-6 space-y-1.5">
                 <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                  Universal Multi-Client Android Login Link
+                  Simple Client Onboarding Link (/client)
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Share this single link in any WhatsApp group or broadcast—every client opens straight to Mobile & Email OTP Login and 1-tap Android App Install.
+                  Share this simple link (or your root domain) on mobile—every client enters Mobile + Email OTP, submits KYC, and their account opens automatically once you approve KYC.
                 </p>
                 <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs font-mono text-sky-700 dark:text-sky-300 truncate max-w-full">
@@ -866,7 +867,7 @@ export const AdminServerView: React.FC<AdminServerViewProps> = ({
                     </button>
                     <a
                       href={`https://wa.me/?text=${encodeURIComponent(
-                        `Open Angel 0ne Trading App on your Android mobile & log in with Mobile + Email OTP here: ${universalLoginUrl}`
+                        `Open Angel 0ne on your mobile, sign in with Mobile + Email OTP, complete KYC & activate your trading account: ${universalLoginUrl}`
                       )}`}
                       target="_blank"
                       rel="noopener noreferrer"
@@ -879,7 +880,7 @@ export const AdminServerView: React.FC<AdminServerViewProps> = ({
                       href={`https://t.me/share/url?url=${encodeURIComponent(
                         universalLoginUrl
                       )}&text=${encodeURIComponent(
-                        'Open Angel 0ne Trading App on your Android mobile & log in with Mobile + Email OTP'
+                        'Open Angel 0ne on mobile, verify with Mobile + Email OTP & complete KYC'
                       )}`}
                       target="_blank"
                       rel="noopener noreferrer"
@@ -892,8 +893,8 @@ export const AdminServerView: React.FC<AdminServerViewProps> = ({
                       type="button"
                       onClick={() =>
                         void handleNativeShare(
-                          'Angel 0ne Trading App Login',
-                          'Open Angel 0ne on Android mobile and verify with OTP:',
+                          'Angel 0ne Trading App',
+                          'Open Angel 0ne on mobile, verify OTP & complete KYC:',
                           universalLoginUrl
                         )
                       }
@@ -903,6 +904,12 @@ export const AdminServerView: React.FC<AdminServerViewProps> = ({
                       Share
                     </button>
                   </div>
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Admin Server Direct URL:{' '}
+                  <span className="font-mono text-slate-700 dark:text-slate-300">
+                    {adminConsoleUrl}
+                  </span>
                 </div>
               </div>
 
