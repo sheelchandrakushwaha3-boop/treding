@@ -32,6 +32,7 @@ interface HomeViewProps {
   watchlistSymbols?: string[];
   holdings?: Holding[];
   positions?: Position[];
+  mobileOnly?: boolean;
   onTradeStock: (symbol: string, exchange?: 'NSE' | 'BSE') => void;
   onViewAllMarkets: (sectorFilter?: string) => void;
   onOpenOptions: () => void;
@@ -212,6 +213,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   watchlistSymbols = ['RELIANCE', 'TCS', 'HDFCBANK'],
   holdings = [],
   positions = [],
+  mobileOnly = false,
   onTradeStock,
   onViewAllMarkets,
   onOpenOptions,
@@ -549,7 +551,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
     ];
 
     return (
-      <div className="space-y-6 pb-20 lg:pb-6">
+      <div className={mobileOnly ? 'space-y-6 pb-4' : 'space-y-6 pb-20 lg:pb-6'}>
         {/* Top Commodities 2x2 Grid matching 1212_7d91873c.html */}
         <section className="space-y-4">
           <div className="flex items-center justify-between">
@@ -572,7 +574,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             </button>
           </div>
 
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className={`grid grid-cols-2 ${mobileOnly ? '' : 'lg:grid-cols-4'} gap-3`}>
             {fnoCommodityConfig.map((cfg) => {
               const live = commodities.find((c) => c.symbol === cfg.symbol);
               const price = live?.price ?? 0;
@@ -1351,14 +1353,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
   // Default: 'stocks' Home Screen combining Angel One & TradePro mobile dashboard layout cleanly
   return (
-    <div className="space-y-6 pb-20 lg:pb-6">
+    <div className={mobileOnly ? 'space-y-6 pb-4' : 'space-y-6 pb-20 lg:pb-6'}>
       {/* Greeting + 2x2 Market Indices Grid + Markets at a Glance Banner */}
       <section className="space-y-3.5">
         <p className="text-xs sm:text-sm font-medium text-slate-500 dark:text-slate-400">
           {greetingText}
         </p>
 
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className={`grid grid-cols-2 ${mobileOnly ? '' : 'lg:grid-cols-4'} gap-3`}>
           {indices.map((idx) => {
             const diff = idx.value - idx.prevClose;
             const pct = idx.prevClose > 0 ? (diff / idx.prevClose) * 100 : 0;
@@ -1518,7 +1520,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </button>
         </div>
 
-        <div className="flex lg:grid lg:grid-cols-4 xl:grid-cols-6 gap-3.5 overflow-x-auto pb-1 no-scrollbar snap-x">
+        <div className={mobileOnly ? 'flex gap-3.5 overflow-x-auto pb-1 no-scrollbar snap-x' : 'flex lg:grid lg:grid-cols-4 xl:grid-cols-6 gap-3.5 overflow-x-auto pb-1 no-scrollbar snap-x'}>
           {mostBoughtList.map((stock) => {
             const ltp = roundTick(stock.ltp);
             const prev = roundTick(stock.prevClose);
@@ -1531,7 +1533,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 key={stock.symbol}
                 type="button"
                 onClick={() => onTradeStock(stock.symbol, 'NSE')}
-                className="min-w-[148px] sm:min-w-[162px] lg:min-w-0 snap-start bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-4 text-left hover:border-blue-500/50 hover:shadow-sm transition-all cursor-pointer flex flex-col justify-between gap-3"
+                className={`min-w-[148px] ${mobileOnly ? '' : 'sm:min-w-[162px] lg:min-w-0'} snap-start bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-4 text-left hover:border-blue-500/50 hover:shadow-sm transition-all cursor-pointer flex flex-col justify-between gap-3`}
               >
                 <div>{renderInstrumentMark(stock.symbol)}</div>
                 <div className="space-y-1">
@@ -1844,7 +1846,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </button>
         </div>
 
-        <div className="flex lg:grid lg:grid-cols-5 gap-3.5 overflow-x-auto pb-1 no-scrollbar snap-x">
+        <div className={mobileOnly ? 'flex gap-3.5 overflow-x-auto pb-1 no-scrollbar snap-x' : 'flex lg:grid lg:grid-cols-5 gap-3.5 overflow-x-auto pb-1 no-scrollbar snap-x'}>
           {bestEtfList.map((etf) => {
             const ltp = roundTick(etf.ltp);
             const prev = roundTick(etf.prevClose);
@@ -1857,7 +1859,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 key={etf.symbol}
                 type="button"
                 onClick={() => onTradeStock(etf.symbol, 'NSE')}
-                className="min-w-[148px] sm:min-w-[162px] lg:min-w-0 snap-start bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-4 text-left hover:border-blue-500/50 hover:shadow-sm transition-all cursor-pointer flex flex-col justify-between gap-3"
+                className={`min-w-[148px] ${mobileOnly ? '' : 'sm:min-w-[162px] lg:min-w-0'} snap-start bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-4 text-left hover:border-blue-500/50 hover:shadow-sm transition-all cursor-pointer flex flex-col justify-between gap-3`}
               >
                 <div>{renderInstrumentMark(etf.symbol)}</div>
                 <div className="space-y-1">
@@ -2107,7 +2109,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
       </section>
 
       {/* Live Quick Snapshot Row for Desktop Balance */}
-      <section className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2 border-t border-slate-200/70 dark:border-slate-800/80">
+      <section className={`grid grid-cols-1 ${mobileOnly ? '' : 'md:grid-cols-3'} gap-4 pt-2 border-t border-slate-200/70 dark:border-slate-800/80`}>
         <button
           type="button"
           onClick={() => onViewAllMarkets()}

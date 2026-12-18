@@ -25,6 +25,21 @@
   .tabular-nums {
     font-variant-numeric: tabular-nums;
   }
+
+  html,
+  body {
+    -webkit-tap-highlight-color: transparent;
+    overscroll-behavior-y: contain;
+  }
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }
 
 /* Subtle custom scrollbars for high-density trading lists */

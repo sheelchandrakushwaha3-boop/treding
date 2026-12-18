@@ -10,6 +10,7 @@ interface OrdersFundsViewProps {
   usedMargin: number;
   stocks: StockQuote[];
   indices: MarketIndex[];
+  mobileOnly?: boolean;
   onCancelOrder: (order: OrderRecord) => Promise<void>;
   onModifyOrder: (order: OrderRecord, price: number, qty: number) => Promise<void>;
   onFundTransfer: (
@@ -26,6 +27,7 @@ export const OrdersFundsView: React.FC<OrdersFundsViewProps> = ({
   usedMargin,
   stocks,
   indices,
+  mobileOnly = false,
   onCancelOrder,
   onModifyOrder,
   onFundTransfer,
@@ -79,7 +81,7 @@ export const OrdersFundsView: React.FC<OrdersFundsViewProps> = ({
   };
 
   return (
-    <div className="space-y-5 pb-20 lg:pb-6">
+    <div className={mobileOnly ? 'space-y-5 pb-4' : 'space-y-5 pb-20 lg:pb-6'}>
       {/* Angel One Underline Navigation Tabs + Live Margin Strip */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
         <div className="px-4 flex items-center justify-between flex-wrap gap-3 border-b border-slate-100 dark:border-slate-800">
@@ -144,7 +146,7 @@ export const OrdersFundsView: React.FC<OrdersFundsViewProps> = ({
           ) : (
             <>
               {/* Mobile Open Order Cards */}
-              <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
+              <div className={`${mobileOnly ? '' : 'md:hidden'} divide-y divide-slate-100 dark:divide-slate-800`}>
                 {openOrders.map((o) => {
                   const isEditing = editingOrderId === o.id;
                   return (
@@ -235,7 +237,7 @@ export const OrdersFundsView: React.FC<OrdersFundsViewProps> = ({
               </div>
 
               {/* Desktop Table */}
-              <div className="hidden md:block overflow-x-auto">
+              <div className={mobileOnly ? 'hidden' : 'hidden md:block overflow-x-auto'}>
                 <table className="w-full text-left border-collapse">
                   <thead>
                     <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] font-medium text-slate-500 dark:text-slate-400 bg-slate-50/70 dark:bg-slate-950/40">
@@ -364,7 +366,7 @@ export const OrdersFundsView: React.FC<OrdersFundsViewProps> = ({
           ) : (
             <>
               {/* Mobile History Cards */}
-              <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
+              <div className={`${mobileOnly ? '' : 'md:hidden'} divide-y divide-slate-100 dark:divide-slate-800`}>
                 {historyOrders.map((o) => (
                   <div key={o.id} className="p-4 flex items-center justify-between gap-3">
                     <div className="min-w-0">
@@ -405,7 +407,7 @@ export const OrdersFundsView: React.FC<OrdersFundsViewProps> = ({
               </div>
 
               {/* Desktop Table */}
-              <div className="hidden md:block overflow-x-auto">
+              <div className={mobileOnly ? 'hidden' : 'hidden md:block overflow-x-auto'}>
                 <table className="w-full text-left border-collapse">
                   <thead>
                     <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] font-medium text-slate-500 dark:text-slate-400 bg-slate-50/70 dark:bg-slate-950/40">
@@ -468,8 +470,8 @@ export const OrdersFundsView: React.FC<OrdersFundsViewProps> = ({
 
       {/* Funds Wallet & Ledger */}
       {tab === 'funds' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-          <section className="lg:col-span-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-4">
+        <div className={`grid grid-cols-1 ${mobileOnly ? '' : 'lg:grid-cols-12'} gap-5`}>
+          <section className={`${mobileOnly ? '' : 'lg:col-span-5'} bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-4`}>
             <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
               Instant Funds Transfer
             </h3>
@@ -563,7 +565,7 @@ export const OrdersFundsView: React.FC<OrdersFundsViewProps> = ({
             </form>
           </section>
 
-          <section className="lg:col-span-7 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
+          <section className={`${mobileOnly ? '' : 'lg:col-span-7'} bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden`}>
             <div className="p-4 border-b border-slate-200 dark:border-slate-800">
               <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
                 Transaction Ledger

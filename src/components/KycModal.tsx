@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Camera,
   CheckCircle2,
+  ChevronDown,
   Clock,
   FileText,
   LogOut,
@@ -86,6 +87,7 @@ export const KycModal: React.FC<KycModalProps> = ({
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [editingPending, setEditingPending] = useState(false);
+  const [showOptionalDocs, setShowOptionalDocs] = useState(false);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -249,43 +251,74 @@ export const KycModal: React.FC<KycModalProps> = ({
   const kycStatus = client?.kyc?.status ?? 'NOT_SUBMITTED';
   const showPendingWaitingCard = lockMode && kycStatus === 'PENDING' && !editingPending;
 
+  const inputClass = lockMode
+    ? 'w-full h-12 px-3.5 text-base bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#194BFF] focus:ring-2 focus:ring-[#194BFF]/15'
+    : 'w-full px-3 py-2 text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100';
+
+  const monoInputClass = lockMode
+    ? 'w-full h-12 px-3.5 text-base font-mono uppercase bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#194BFF] focus:ring-2 focus:ring-[#194BFF]/15'
+    : 'w-full px-3 py-2 text-xs font-mono uppercase bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100';
+
   const card = (
     <div
-      className={`w-full max-w-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xl overflow-hidden flex flex-col ${
-        lockMode ? 'max-h-[94vh]' : 'max-h-[92vh]'
-      }`}
+      className={
+        lockMode
+          ? 'w-full flex-1 sm:flex-initial sm:max-w-[430px] sm:min-h-[760px] sm:max-h-[92dvh] bg-white dark:bg-slate-900 sm:rounded-[28px] sm:border sm:border-slate-200 sm:dark:border-slate-800 sm:shadow-2xl flex flex-col overflow-hidden'
+          : 'w-full sm:max-w-2xl bg-white dark:bg-slate-900 border-t sm:border border-slate-200 dark:border-slate-800 rounded-t-3xl sm:rounded-2xl shadow-xl overflow-hidden max-h-[92dvh] flex flex-col'
+      }
     >
-      <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 shrink-0">
-        <div className="space-y-1">
-          {lockMode && (
-            <div className="mb-1.5 flex items-center justify-between gap-3">
+      {lockMode ? (
+        <div className="bg-gradient-to-br from-[#194BFF] via-[#163EE0] to-[#0E268A] px-5 pt-5 pb-9 text-white shrink-0">
+          <div className="flex items-center justify-between gap-3">
+            <div className="bg-white rounded-xl px-2.5 py-1.5 shadow-xs inline-flex items-center">
               <BrandLogo />
             </div>
-          )}
-          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-            {showPendingWaitingCard
-              ? 'KYC Verification in Progress'
-              : 'Complete Your KYC Verification'}
-          </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            {showPendingWaitingCard
-              ? 'Once Admin verifies your KYC, your Angel 0ne trading account opens automatically.'
-              : 'Aadhaar Card · PAN Card · Income Tax Return (ITR) · Live Selfie Photo'}
-          </p>
+            {onLogout && (
+              <button
+                type="button"
+                onClick={() => {
+                  stopCamera();
+                  onLogout();
+                }}
+                className="inline-flex items-center gap-1.5 min-h-[38px] px-3 rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs font-semibold transition-colors cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                Logout
+              </button>
+            )}
+          </div>
+
+          <div className="mt-4 space-y-1">
+            <h1 className="font-display text-2xl font-bold tracking-tight text-white">
+              {showPendingWaitingCard ? 'KYC Under Review' : 'Complete Digital KYC'}
+            </h1>
+            <p className="text-xs sm:text-sm text-blue-100">
+              {showPendingWaitingCard
+                ? 'Account opens automatically once verified'
+                : 'Aadhaar · PAN · ITR · Quick Live Selfie'}
+            </p>
+          </div>
+
+          <div className="mt-4 grid grid-cols-3 gap-1.5" aria-label="KYC progress">
+            <div className="h-1 rounded-full bg-white" />
+            <div className="h-1 rounded-full bg-white" />
+            <div
+              className={`h-1 rounded-full ${
+                kycStatus === 'PENDING' ? 'bg-amber-300' : 'bg-white/30'
+              }`}
+            />
+          </div>
         </div>
-        {lockMode && onLogout ? (
-          <button
-            type="button"
-            onClick={() => {
-              stopCamera();
-              onLogout();
-            }}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            Logout
-          </button>
-        ) : (
+      ) : (
+        <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 shrink-0">
+          <div>
+            <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+              Client KYC Verification
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Aadhaar Card · PAN Card · Income Tax Return (ITR) · Live Selfie Photo
+            </p>
+          </div>
           <button
             type="button"
             onClick={() => {
@@ -293,40 +326,20 @@ export const KycModal: React.FC<KycModalProps> = ({
               onClose();
             }}
             aria-label="Close KYC modal"
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
+            className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
-        )}
-      </div>
-
-      {lockMode && (
-        <div className="px-5 py-2.5 bg-slate-50 dark:bg-slate-950/70 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between text-[11px] font-medium shrink-0">
-          <span className="text-emerald-600 dark:text-emerald-400">1. OTP Verified ✓</span>
-          <span className="text-slate-300 dark:text-slate-700">→</span>
-          <span
-            className={
-              kycStatus === 'PENDING'
-                ? 'text-emerald-600 dark:text-emerald-400'
-                : 'text-[#194BFF] dark:text-sky-400 font-semibold'
-            }
-          >
-            {kycStatus === 'PENDING' ? '2. KYC Submitted ✓' : '2. Submit KYC'}
-          </span>
-          <span className="text-slate-300 dark:text-slate-700">→</span>
-          <span
-            className={
-              kycStatus === 'PENDING'
-                ? 'text-amber-600 dark:text-amber-400 font-semibold'
-                : 'text-slate-400 dark:text-slate-500'
-            }
-          >
-            3. Verified & Open
-          </span>
         </div>
       )}
 
-      <div className="p-5 overflow-y-auto space-y-5">
+      <div
+        className={
+          lockMode
+            ? 'flex-1 bg-white dark:bg-slate-900 rounded-t-[26px] -mt-5 px-5 pt-5 pb-5 flex flex-col overflow-y-auto space-y-4'
+            : 'p-5 overflow-y-auto space-y-5'
+        }
+      >
           {!clientToken || !client ? (
             <div className="py-8 px-4 text-center space-y-4">
               <ShieldAlert className="w-9 h-9 text-amber-500 mx-auto" />
@@ -389,69 +402,86 @@ export const KycModal: React.FC<KycModalProps> = ({
               )}
 
               {showPendingWaitingCard ? (
-                <div className="py-4 space-y-4">
-                  <div className="p-4 rounded-xl border border-amber-200 dark:border-amber-800/70 bg-amber-50/70 dark:bg-amber-950/25 flex items-start gap-3">
-                    <Clock className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
-                    <div className="space-y-1 text-xs">
-                      <div className="font-semibold text-slate-900 dark:text-slate-100">
-                        Your KYC is under Admin verification
+                <div className="flex-1 flex flex-col justify-between gap-5 py-1">
+                  <div className="space-y-4">
+                    <div className="p-4 rounded-2xl border border-amber-200 dark:border-amber-800/70 bg-amber-50/70 dark:bg-amber-950/25 flex items-start gap-3">
+                      <Clock className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                      <div className="space-y-1 text-xs">
+                        <div className="font-semibold text-slate-900 dark:text-slate-100">
+                          Verification in Progress
+                        </div>
+                        <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
+                          <span className="font-semibold">{client.name}</span>, your KYC details are
+                          being reviewed. Your Angel 0ne account opens automatically right here as
+                          soon as Admin approves.
+                        </p>
                       </div>
-                      <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
-                        Thank you, <span className="font-semibold">{client.name}</span>. Your
-                        Aadhaar, PAN, ITR, and live selfie have been received. As soon as our Admin
-                        approves your KYC, your Angel 0ne trading account will open automatically on
-                        this screen.
-                      </p>
+                    </div>
+
+                    {/* Mobile Activation Checklist */}
+                    <div className="p-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 space-y-3 text-xs">
+                      <div className="flex items-center gap-2.5 text-emerald-700 dark:text-emerald-400 font-medium">
+                        <CheckCircle2 className="w-4 h-4 shrink-0" />
+                        <span>Mobile &amp; Email OTP Verified (+91 {client.mobile})</span>
+                      </div>
+                      <div className="flex items-center gap-2.5 text-emerald-700 dark:text-emerald-400 font-medium">
+                        <CheckCircle2 className="w-4 h-4 shrink-0" />
+                        <span>Aadhaar, PAN, ITR &amp; Live Selfie Received</span>
+                      </div>
+                      <div className="flex items-center gap-2.5 text-amber-600 dark:text-amber-400 font-semibold">
+                        <Clock className="w-4 h-4 shrink-0" />
+                        <span>Awaiting Admin Approval (Auto-refreshing...)</span>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-3 text-xs p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950/60">
+                      <div>
+                        <div className="text-slate-500 dark:text-slate-400">Client ID</div>
+                        <div className="font-mono font-semibold text-slate-900 dark:text-slate-100">
+                          {client.id}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-slate-500 dark:text-slate-400">PAN Number</div>
+                        <div className="font-mono font-semibold text-slate-900 dark:text-slate-100">
+                          {client.kyc?.panNumber || 'Submitted'}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-slate-500 dark:text-slate-400">Aadhaar</div>
+                        <div className="font-mono font-semibold text-slate-900 dark:text-slate-100">
+                          {client.kyc?.aadhaarNumber
+                            ? `XXXX-XXXX-${client.kyc.aadhaarNumber.slice(-4)}`
+                            : 'Submitted'}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-slate-500 dark:text-slate-400">ITR Ack No.</div>
+                        <div className="font-mono font-semibold text-slate-900 dark:text-slate-100 truncate">
+                          {client.kyc?.itrAckNumber || 'Submitted'}
+                        </div>
+                      </div>
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-3 text-xs p-3.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60">
-                    <div>
-                      <div className="text-slate-500 dark:text-slate-400">Client ID</div>
-                      <div className="font-mono font-semibold text-slate-900 dark:text-slate-100">
-                        {client.id}
-                      </div>
-                    </div>
-                    <div>
-                      <div className="text-slate-500 dark:text-slate-400">PAN Number</div>
-                      <div className="font-mono font-semibold text-slate-900 dark:text-slate-100">
-                        {client.kyc?.panNumber || 'Submitted'}
-                      </div>
-                    </div>
-                    <div>
-                      <div className="text-slate-500 dark:text-slate-400">Aadhaar</div>
-                      <div className="font-mono font-semibold text-slate-900 dark:text-slate-100">
-                        {client.kyc?.aadhaarNumber
-                          ? `XXXX-XXXX-${client.kyc.aadhaarNumber.slice(-4)}`
-                          : 'Submitted'}
-                      </div>
-                    </div>
-                    <div>
-                      <div className="text-slate-500 dark:text-slate-400">ITR Ack No.</div>
-                      <div className="font-mono font-semibold text-slate-900 dark:text-slate-100">
-                        {client.kyc?.itrAckNumber || 'Submitted'}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2.5">
+                  <div className="pt-2 space-y-2.5">
                     {onRefreshStatus && (
                       <button
                         type="button"
                         onClick={() => void handleRefresh()}
                         disabled={refreshing}
-                        className="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 px-4 text-xs font-semibold text-white bg-[#194BFF] hover:bg-blue-700 rounded-lg transition-colors disabled:opacity-60"
+                        className="w-full h-12 inline-flex items-center justify-center gap-2 px-4 text-sm font-semibold text-white bg-[#194BFF] hover:bg-blue-700 rounded-xl shadow-lg shadow-blue-600/20 transition-colors disabled:opacity-60 cursor-pointer"
                       >
-                        <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+                        <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
                         {refreshing ? 'Checking Approval Status...' : 'Check Verification Status'}
                       </button>
                     )}
                     <button
                       type="button"
                       onClick={() => setEditingPending(true)}
-                      className="py-2.5 px-3.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+                      className="w-full h-11 px-4 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
                     >
-                      Edit KYC Docs
+                      Edit Submitted Documents
                     </button>
                   </div>
                 </div>
@@ -471,11 +501,11 @@ export const KycModal: React.FC<KycModalProps> = ({
                   )}
 
               <form onSubmit={handleSubmit} className="space-y-4">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                  <div className="sm:col-span-2">
+                <div className={lockMode ? 'grid grid-cols-1 gap-3.5' : 'grid grid-cols-1 sm:grid-cols-2 gap-3.5'}>
+                  <div className={lockMode ? '' : 'sm:col-span-2'}>
                     <label
                       htmlFor="kyc-full-name"
-                      className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                      className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5"
                     >
                       Full Legal Name (as per PAN & Aadhaar)
                     </label>
@@ -486,7 +516,7 @@ export const KycModal: React.FC<KycModalProps> = ({
                       value={fullName}
                       onChange={(e) => setFullName(e.target.value)}
                       placeholder="Full Name"
-                      className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100"
+                      className={inputClass}
                     />
                   </div>
 
@@ -494,7 +524,7 @@ export const KycModal: React.FC<KycModalProps> = ({
                   <div>
                     <label
                       htmlFor="kyc-aadhaar"
-                      className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                      className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5"
                     >
                       Aadhaar Card Number (12 digits)
                     </label>
@@ -507,7 +537,7 @@ export const KycModal: React.FC<KycModalProps> = ({
                       value={aadhaarNumber}
                       onChange={(e) => setAadhaarNumber(e.target.value.replace(/\D/g, '').slice(0, 12))}
                       placeholder="123456789012"
-                      className="w-full px-3 py-2 text-xs font-mono bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100"
+                      className={monoInputClass}
                     />
                   </div>
 
@@ -515,7 +545,7 @@ export const KycModal: React.FC<KycModalProps> = ({
                   <div>
                     <label
                       htmlFor="kyc-pan"
-                      className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                      className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5"
                     >
                       PAN Card Number
                     </label>
@@ -527,7 +557,7 @@ export const KycModal: React.FC<KycModalProps> = ({
                       value={panNumber}
                       onChange={(e) => setPanNumber(e.target.value.toUpperCase().slice(0, 10))}
                       placeholder="ABCDE1234F"
-                      className="w-full px-3 py-2 text-xs font-mono uppercase bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100"
+                      className={monoInputClass}
                     />
                   </div>
 
@@ -535,7 +565,7 @@ export const KycModal: React.FC<KycModalProps> = ({
                   <div>
                     <label
                       htmlFor="kyc-itr-ay"
-                      className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                      className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5"
                     >
                       ITR Assessment Year
                     </label>
@@ -543,7 +573,7 @@ export const KycModal: React.FC<KycModalProps> = ({
                       id="kyc-itr-ay"
                       value={itrAssessmentYear}
                       onChange={(e) => setItrAssessmentYear(e.target.value)}
-                      className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100"
+                      className={inputClass}
                     >
                       <option value="AY 2025-26">AY 2025-26</option>
                       <option value="AY 2024-25">AY 2024-25</option>
@@ -556,7 +586,7 @@ export const KycModal: React.FC<KycModalProps> = ({
                   <div>
                     <label
                       htmlFor="kyc-itr-ack"
-                      className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                      className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5"
                     >
                       ITR Acknowledgement Number
                     </label>
@@ -567,23 +597,23 @@ export const KycModal: React.FC<KycModalProps> = ({
                       value={itrAckNumber}
                       onChange={(e) => setItrAckNumber(e.target.value.toUpperCase())}
                       placeholder="e.g. 924810421024819"
-                      className="w-full px-3 py-2 text-xs font-mono uppercase bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100"
+                      className={monoInputClass}
                     />
                   </div>
 
                   {/* Income Slab */}
-                  <div className="sm:col-span-2">
+                  <div className={lockMode ? '' : 'sm:col-span-2'}>
                     <label
                       htmlFor="kyc-income-slab"
-                      className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                      className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5"
                     >
-                      Annual Income (as per ITR / Derivatives F&O Eligibility)
+                      Annual Income (as per ITR / F&O Eligibility)
                     </label>
                     <select
                       id="kyc-income-slab"
                       value={incomeSlab}
                       onChange={(e) => setIncomeSlab(e.target.value)}
-                      className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100"
+                      className={inputClass}
                     >
                       <option value="Below ₹5L">Below ₹5L</option>
                       <option value="₹5L – ₹10L">₹5L – ₹10L</option>
@@ -685,53 +715,115 @@ export const KycModal: React.FC<KycModalProps> = ({
                   )}
                 </div>
 
-                {/* Optional Document Scans */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  {[
-                    {
-                      label: 'Aadhaar Copy (opt)',
-                      value: aadhaarDocDataUrl,
-                      setter: setAadhaarDocDataUrl,
-                    },
-                    {
-                      label: 'PAN Copy (opt)',
-                      value: panDocDataUrl,
-                      setter: setPanDocDataUrl,
-                    },
-                    {
-                      label: 'ITR-V PDF/Img (opt)',
-                      value: itrDocDataUrl,
-                      setter: setItrDocDataUrl,
-                    },
-                  ].map((doc) => (
-                    <label
-                      key={doc.label}
-                      className="p-3 rounded-lg border border-dashed border-slate-300 dark:border-slate-700 hover:border-sky-400 transition-colors cursor-pointer flex flex-col items-center justify-center text-center gap-1"
+                {/* Optional Document Scans (Collapsible on Mobile Onboarding) */}
+                {lockMode ? (
+                  <div className="space-y-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setShowOptionalDocs((v) => !v)}
+                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#194BFF] dark:text-sky-400 py-1 cursor-pointer"
                     >
-                      <FileText
-                        className={`w-4 h-4 ${
-                          doc.value ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'
+                      <span>Optional: Upload Aadhaar / PAN / ITR Copies</span>
+                      <ChevronDown
+                        className={`w-3.5 h-3.5 transition-transform ${
+                          showOptionalDocs ? 'rotate-180' : ''
                         }`}
                       />
-                      <span className="text-[11px] font-medium text-slate-700 dark:text-slate-300">
-                        {doc.value ? 'Attached ✓' : doc.label}
-                      </span>
-                      <input
-                        type="file"
-                        accept="image/jpeg,image/png,image/webp,application/pdf"
-                        onChange={(e) => void handleFileChange(e, doc.setter, true)}
-                        className="hidden"
-                      />
-                    </label>
-                  ))}
-                </div>
+                    </button>
+                    {showOptionalDocs && (
+                      <div className="grid grid-cols-3 gap-2.5">
+                        {[
+                          {
+                            label: 'Aadhaar Copy',
+                            value: aadhaarDocDataUrl,
+                            setter: setAadhaarDocDataUrl,
+                          },
+                          {
+                            label: 'PAN Copy',
+                            value: panDocDataUrl,
+                            setter: setPanDocDataUrl,
+                          },
+                          {
+                            label: 'ITR-V PDF',
+                            value: itrDocDataUrl,
+                            setter: setItrDocDataUrl,
+                          },
+                        ].map((doc) => (
+                          <label
+                            key={doc.label}
+                            className="min-h-[64px] p-2.5 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 hover:border-[#194BFF] transition-colors cursor-pointer flex flex-col items-center justify-center text-center gap-1"
+                          >
+                            <FileText
+                              className={`w-4 h-4 ${
+                                doc.value ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'
+                              }`}
+                            />
+                            <span className="text-[11px] font-medium text-slate-700 dark:text-slate-300 leading-tight">
+                              {doc.value ? 'Attached ✓' : doc.label}
+                            </span>
+                            <input
+                              type="file"
+                              accept="image/jpeg,image/png,image/webp,application/pdf"
+                              onChange={(e) => void handleFileChange(e, doc.setter, true)}
+                              className="hidden"
+                            />
+                          </label>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    {[
+                      {
+                        label: 'Aadhaar Copy (opt)',
+                        value: aadhaarDocDataUrl,
+                        setter: setAadhaarDocDataUrl,
+                      },
+                      {
+                        label: 'PAN Copy (opt)',
+                        value: panDocDataUrl,
+                        setter: setPanDocDataUrl,
+                      },
+                      {
+                        label: 'ITR-V PDF/Img (opt)',
+                        value: itrDocDataUrl,
+                        setter: setItrDocDataUrl,
+                      },
+                    ].map((doc) => (
+                      <label
+                        key={doc.label}
+                        className="p-3 rounded-lg border border-dashed border-slate-300 dark:border-slate-700 hover:border-sky-400 transition-colors cursor-pointer flex flex-col items-center justify-center text-center gap-1"
+                      >
+                        <FileText
+                          className={`w-4 h-4 ${
+                            doc.value ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'
+                          }`}
+                        />
+                        <span className="text-[11px] font-medium text-slate-700 dark:text-slate-300">
+                          {doc.value ? 'Attached ✓' : doc.label}
+                        </span>
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp,application/pdf"
+                          onChange={(e) => void handleFileChange(e, doc.setter, true)}
+                          className="hidden"
+                        />
+                      </label>
+                    ))}
+                  </div>
+                )}
 
                 <button
                   type="submit"
                   disabled={busy || !livePhotoDataUrl}
-                  className="w-full py-2.5 px-4 text-xs font-semibold text-white bg-sky-600 hover:bg-sky-700 rounded-lg transition-colors disabled:opacity-50"
+                  className={
+                    lockMode
+                      ? 'w-full h-12 px-5 text-sm font-semibold text-white bg-[#194BFF] hover:bg-blue-700 active:scale-[0.99] rounded-xl shadow-lg shadow-blue-600/20 transition-all disabled:opacity-50 cursor-pointer'
+                      : 'w-full py-2.5 px-4 text-xs font-semibold text-white bg-sky-600 hover:bg-sky-700 rounded-lg transition-colors disabled:opacity-50 cursor-pointer'
+                  }
                 >
-                  {busy ? 'Submitting KYC Documents...' : 'Submit Complete KYC for Admin Approval'}
+                  {busy ? 'Submitting KYC Documents...' : 'Submit KYC for Verification'}
                 </button>
               </form>
                 </>
@@ -744,14 +836,14 @@ export const KycModal: React.FC<KycModalProps> = ({
 
   if (lockMode) {
     return (
-      <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex flex-col items-center justify-center p-4">
+      <div className="min-h-dvh w-full bg-white dark:bg-slate-950 sm:bg-slate-100 sm:dark:bg-slate-950 flex flex-col sm:items-center sm:justify-center sm:p-5">
         {card}
       </div>
     );
   }
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4">
       {card}
     </div>
   );

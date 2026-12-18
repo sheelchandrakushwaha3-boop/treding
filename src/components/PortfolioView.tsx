@@ -8,6 +8,7 @@ interface PortfolioViewProps {
   positions: Position[];
   stocks: StockQuote[];
   indices: MarketIndex[];
+  mobileOnly?: boolean;
   onTradeStock: (symbol: string) => void;
   onTradeOptions: () => void;
   onSquareOffPosition: (position: Position, ltp: number) => Promise<void>;
@@ -18,6 +19,7 @@ export const PortfolioView: React.FC<PortfolioViewProps> = ({
   positions,
   stocks,
   indices,
+  mobileOnly = false,
   onTradeStock,
   onTradeOptions,
   onSquareOffPosition,
@@ -76,7 +78,7 @@ export const PortfolioView: React.FC<PortfolioViewProps> = ({
   }, [positions, stockMap, indices]);
 
   return (
-    <div className="space-y-5 pb-20 lg:pb-6">
+    <div className={mobileOnly ? 'space-y-5 pb-4' : 'space-y-5 pb-20 lg:pb-6'}>
       {/* Angel One Overall Portfolio Summary Card */}
       <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
         <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
@@ -97,7 +99,7 @@ export const PortfolioView: React.FC<PortfolioViewProps> = ({
         </div>
 
         {tab === 'holdings' ? (
-          <div className="p-5 grid grid-cols-2 lg:grid-cols-4 gap-4 font-mono tabular-nums">
+          <div className={`p-5 grid grid-cols-2 ${mobileOnly ? '' : 'lg:grid-cols-4'} gap-4 font-mono tabular-nums`}>
             <div>
               <div className="font-sans text-[11px] text-slate-500 dark:text-slate-400">
                 Current Value
@@ -226,7 +228,7 @@ export const PortfolioView: React.FC<PortfolioViewProps> = ({
           ) : (
             <>
               {/* Mobile Angel One Card Rows */}
-              <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
+              <div className={`${mobileOnly ? '' : 'md:hidden'} divide-y divide-slate-100 dark:divide-slate-800`}>
                 {holdings.map((h) => {
                   const q = stockMap.get(h.symbol);
                   const ltp = q ? q.ltp : h.avgPrice;
@@ -274,7 +276,7 @@ export const PortfolioView: React.FC<PortfolioViewProps> = ({
               </div>
 
               {/* Desktop Table */}
-              <div className="hidden md:block overflow-x-auto">
+              <div className={mobileOnly ? 'hidden' : 'hidden md:block overflow-x-auto'}>
                 <table className="w-full text-left border-collapse">
                   <thead>
                     <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] font-medium text-slate-500 dark:text-slate-400 bg-slate-50/70 dark:bg-slate-950/40">
@@ -363,7 +365,7 @@ export const PortfolioView: React.FC<PortfolioViewProps> = ({
         ) : (
           <>
             {/* Mobile Position Cards */}
-            <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
+            <div className={`${mobileOnly ? '' : 'md:hidden'} divide-y divide-slate-100 dark:divide-slate-800`}>
               {positions.map((p) => {
                 const ltp = getPositionLtp(p);
                 const unrealized =
@@ -430,7 +432,7 @@ export const PortfolioView: React.FC<PortfolioViewProps> = ({
             </div>
 
             {/* Desktop Table */}
-            <div className="hidden md:block overflow-x-auto">
+            <div className={mobileOnly ? 'hidden' : 'hidden md:block overflow-x-auto'}>
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] font-medium text-slate-500 dark:text-slate-400 bg-slate-50/70 dark:bg-slate-950/40">
