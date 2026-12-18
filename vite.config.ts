@@ -21,7 +21,7 @@ export default defineConfig(() => {
           theme_color: '#0f172a',
           background_color: '#0f172a',
           display: 'standalone',
-          start_url: '/',
+          start_url: '/mobile',
           scope: '/',
           icons: [
             {

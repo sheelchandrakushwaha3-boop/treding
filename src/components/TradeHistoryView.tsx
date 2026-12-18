@@ -7,6 +7,7 @@ import { formatDateTimeIST, formatINR, formatSignedINR } from '../utils/formatte
 interface TradeHistoryViewProps {
   orders: OrderRecord[];
   positions: Position[];
+  mobileOnly?: boolean;
   onTradeStock: (symbol: string) => void;
   onTradeOptions: () => void;
 }
@@ -14,6 +15,7 @@ interface TradeHistoryViewProps {
 export const TradeHistoryView: React.FC<TradeHistoryViewProps> = ({
   orders,
   positions,
+  mobileOnly = false,
   onTradeStock,
   onTradeOptions,
 }) => {
@@ -105,8 +107,8 @@ export const TradeHistoryView: React.FC<TradeHistoryViewProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* 4-Column Trade History Summary */}
-      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      {/* Trade History Summary */}
+      <section className={mobileOnly ? 'grid grid-cols-2 gap-3' : 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4'}>
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4">
           <div className="text-xs text-slate-500 dark:text-slate-400">Executed Trades</div>
           <div className="text-xl font-mono font-bold text-slate-900 dark:text-slate-100 mt-1 tabular-nums">
@@ -271,6 +273,47 @@ export const TradeHistoryView: React.FC<TradeHistoryViewProps> = ({
                 </button>
               </div>
             )}
+          </div>
+        ) : mobileOnly ? (
+          <div className="divide-y divide-slate-100 dark:divide-slate-800/70">
+            {filtered.map((o) => {
+              const px = o.executedPrice > 0 ? o.executedPrice : o.price;
+              const value = o.quantity * px;
+              const isOpt = o.exchange === 'NFO' || o.exchange === 'BFO' || isOptionSymbol(o.symbol);
+              return (
+                <div key={o.id} className="p-3.5 space-y-2 text-xs">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="font-semibold text-slate-900 dark:text-slate-100">{o.symbol}</div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                        {o.exchange} · {o.product} · {formatDateTimeIST(o.updatedAtMs || o.createdAtMs)}
+                      </div>
+                    </div>
+                    <span
+                      className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                        o.side === 'BUY'
+                          ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'
+                          : 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300'
+                      }`}
+                    >
+                      {o.side} {o.quantity}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between pt-1">
+                    <div className="font-mono tabular-nums text-slate-700 dark:text-slate-300">
+                      Fill {formatINR(px)} · Value <span className="font-semibold">{formatINR(value)}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => (isOpt ? onTradeOptions() : onTradeStock(o.symbol))}
+                      className="px-2.5 py-1 text-[11px] font-medium text-[#194BFF] dark:text-sky-400 border border-blue-200 dark:border-sky-800 rounded-md"
+                    >
+                      Trade
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         ) : (
           <div className="overflow-x-auto">

@@ -46,7 +46,7 @@ export function buildMainActivityKt(options: AndroidTemplateOptions): string {
   const cleanBase =
     options.baseUrl.trim().replace(/\/+$/, '') ||
     'https://ais-pre-yaovgocvdwutf5egdm4qyc-921765341444.asia-northeast1.run.app';
-  const targetUrl = options.clientOtpLogin === false ? cleanBase : `${cleanBase}/client`;
+  const targetUrl = options.clientOtpLogin === false ? cleanBase : `${cleanBase}/mobile`;
   const pkg = /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/.test(options.packageName || '')
     ? options.packageName!
     : 'com.tradepro.app';

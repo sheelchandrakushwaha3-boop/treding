@@ -116,9 +116,13 @@ function TradingAppShell() {
     const code = params.get('invite')?.trim();
     const isAdminRoute = pathname === '/admin' || pathname.startsWith('/admin/');
     const isStrictClientRoute =
+      pathname === '/mobile' ||
+      pathname.startsWith('/mobile/') ||
+      pathname === '/m' ||
       pathname === '/client' ||
       pathname.startsWith('/client/') ||
       pathname === '/open' ||
+      params.get('mobile') === '1' ||
       loginMode === 'otp' ||
       Boolean(code && /^[A-Z0-9_]{4,32}$/.test(code));
     return { isAdminRoute, isStrictClientRoute };
@@ -1604,6 +1608,7 @@ function TradingAppShell() {
             indices={indices}
             stocks={stocks}
             initialSector={marketsInitialSector}
+            mobileOnly={isClientView}
             onTradeStock={handleSelectStock}
             onSelectLiveResult={handleSelectLiveResult}
           />
@@ -1669,6 +1674,7 @@ function TradingAppShell() {
           <TradeHistoryView
             orders={tradingState.orders}
             positions={tradingState.positions}
+            mobileOnly={isClientView}
             onTradeStock={handleSelectStock}
             onTradeOptions={() => setNav('options')}
           />

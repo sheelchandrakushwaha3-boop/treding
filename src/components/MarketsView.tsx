@@ -7,6 +7,7 @@ interface MarketsViewProps {
   indices: MarketIndex[];
   stocks: StockQuote[];
   initialSector?: string;
+  mobileOnly?: boolean;
   onTradeStock: (symbol: string, exchange?: 'NSE' | 'BSE') => void;
   onSelectLiveResult: (result: LiveSearchResult) => Promise<void>;
 }
@@ -18,6 +19,7 @@ export const MarketsView: React.FC<MarketsViewProps> = ({
   indices,
   stocks,
   initialSector,
+  mobileOnly = false,
   onTradeStock,
   onSelectLiveResult,
 }) => {
@@ -136,7 +138,7 @@ export const MarketsView: React.FC<MarketsViewProps> = ({
   return (
     <div className="space-y-6">
       {/* Indian Benchmark Indices */}
-      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <section className={mobileOnly ? 'grid grid-cols-2 gap-3' : 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4'}>
         {indices.map((idx) => {
           const diff = idx.value - idx.prevClose;
           const pct = (diff / idx.prevClose) * 100;

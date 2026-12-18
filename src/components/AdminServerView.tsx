@@ -428,12 +428,14 @@ export const AdminServerView: React.FC<AdminServerViewProps> = ({
     return window.location.origin.replace('https://ais-dev-', 'https://ais-pre-');
   }, [shareBaseUrl]);
 
-  const universalLoginUrl = resolvedBaseUrl ? `${resolvedBaseUrl}/client` : '/client';
+  const universalLoginUrl = resolvedBaseUrl ? `${resolvedBaseUrl}/mobile` : '/mobile';
+  const livePreviewMobileUrl =
+    typeof window !== 'undefined' ? `${window.location.origin}/mobile` : universalLoginUrl;
   const adminConsoleUrl = resolvedBaseUrl ? `${resolvedBaseUrl}/admin` : '/admin';
 
   const buildInviteUrl = (code: string) => {
-    if (!resolvedBaseUrl) return `/?invite=${encodeURIComponent(code)}`;
-    return `${resolvedBaseUrl}/?invite=${encodeURIComponent(code)}`;
+    if (!resolvedBaseUrl) return `/mobile?invite=${encodeURIComponent(code)}`;
+    return `${resolvedBaseUrl}/mobile?invite=${encodeURIComponent(code)}`;
   };
 
   const handleDownloadTwaManifest = () => {
@@ -452,7 +454,7 @@ export const AdminServerView: React.FC<AdminServerViewProps> = ({
       display: 'standalone',
       themeColor: '#0f172a',
       backgroundColor: '#0f172a',
-      startUrl: '/client',
+      startUrl: '/mobile',
       iconUrl: `${base}/pwa-512x512.png`,
       maskableIconUrl: `${base}/pwa-maskable-512x512.png`,
       webManifestUrl: `${base}/manifest.webmanifest`,
@@ -841,12 +843,12 @@ export const AdminServerView: React.FC<AdminServerViewProps> = ({
           {/* Universal Multi-Client Link & App Domain Configuration */}
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-end">
-              <div className="lg:col-span-6 space-y-1.5">
+              <div className="lg:col-span-6 space-y-2">
                 <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                  Simple Client Onboarding Link (/client)
+                  Mobile Client App Link (/mobile)
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Share this simple link (or your root domain) on mobile—every client enters Mobile + Email OTP, submits KYC, and their account opens automatically once you approve KYC.
+                  Dedicated mobile-only link for clients (never opens desktop view). Client enters Mobile + Email OTP, completes KYC, and their Angel 0ne mobile trading app opens once verified.
                 </p>
                 <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs font-mono text-sky-700 dark:text-sky-300 truncate max-w-full">
@@ -863,11 +865,11 @@ export const AdminServerView: React.FC<AdminServerViewProps> = ({
                       ) : (
                         <Copy className="w-3 h-3" />
                       )}
-                      {copiedCode === 'universal' ? 'Copied' : 'Copy'}
+                      {copiedCode === 'universal' ? 'Copied' : 'Copy Mobile Link'}
                     </button>
                     <a
                       href={`https://wa.me/?text=${encodeURIComponent(
-                        `Open Angel 0ne on your mobile, sign in with Mobile + Email OTP, complete KYC & activate your trading account: ${universalLoginUrl}`
+                        `Open Angel 0ne Mobile App, sign in with Mobile + Email OTP & complete KYC: ${universalLoginUrl}`
                       )}`}
                       target="_blank"
                       rel="noopener noreferrer"
@@ -880,7 +882,7 @@ export const AdminServerView: React.FC<AdminServerViewProps> = ({
                       href={`https://t.me/share/url?url=${encodeURIComponent(
                         universalLoginUrl
                       )}&text=${encodeURIComponent(
-                        'Open Angel 0ne on mobile, verify with Mobile + Email OTP & complete KYC'
+                        'Open Angel 0ne Mobile App, verify with Mobile + Email OTP & complete KYC'
                       )}`}
                       target="_blank"
                       rel="noopener noreferrer"
@@ -893,8 +895,8 @@ export const AdminServerView: React.FC<AdminServerViewProps> = ({
                       type="button"
                       onClick={() =>
                         void handleNativeShare(
-                          'Angel 0ne Trading App',
-                          'Open Angel 0ne on mobile, verify OTP & complete KYC:',
+                          'Angel 0ne Mobile App',
+                          'Open Angel 0ne Mobile App, verify OTP & complete KYC:',
                           universalLoginUrl
                         )
                       }
@@ -905,6 +907,28 @@ export const AdminServerView: React.FC<AdminServerViewProps> = ({
                     </button>
                   </div>
                 </div>
+                {livePreviewMobileUrl !== universalLoginUrl && (
+                  <div className="p-2 rounded-lg bg-blue-50/70 dark:bg-sky-950/30 border border-blue-200 dark:border-sky-800/70 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                    <span className="text-slate-600 dark:text-slate-300 truncate">
+                      Live Testing Mobile Link:{' '}
+                      <span className="font-mono text-[#194BFF] dark:text-sky-300">
+                        {livePreviewMobileUrl}
+                      </span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyText('preview-mobile', livePreviewMobileUrl)}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 font-semibold rounded bg-white dark:bg-slate-900 border border-blue-200 dark:border-sky-800 text-[#194BFF] dark:text-sky-300 shrink-0"
+                    >
+                      {copiedCode === 'preview-mobile' ? (
+                        <Check className="w-3 h-3 text-emerald-600" />
+                      ) : (
+                        <Copy className="w-3 h-3" />
+                      )}
+                      {copiedCode === 'preview-mobile' ? 'Copied' : 'Copy'}
+                    </button>
+                  </div>
+                )}
                 <div className="text-[11px] text-slate-500 dark:text-slate-400">
                   Admin Server Direct URL:{' '}
                   <span className="font-mono text-slate-700 dark:text-slate-300">
