@@ -85,6 +85,15 @@ export interface PublicInvitePreview {
   status: 'SENT' | 'OPENED' | 'REGISTERED';
 }
 
+export interface PaymentUpiMethod {
+  id: string;
+  label: string;
+  upiId: string;
+  qrImageDataUrl?: string;
+  isActive: boolean;
+  createdAtMs: number;
+}
+
 export interface AdminOverviewStats {
   totalClients: number;
   pendingKycCount: number;

@@ -41,6 +41,7 @@ export function loadStore(): ServerStoreData {
       adminCredential: null,
       clients: [],
       invites: [],
+      paymentMethods: [],
     };
     saveStore(empty);
     return empty;
@@ -54,9 +55,16 @@ export function loadStore(): ServerStoreData {
       adminCredential: parsed.adminCredential ?? null,
       clients: Array.isArray(parsed.clients) ? parsed.clients : [],
       invites: Array.isArray(parsed.invites) ? parsed.invites : [],
+      paymentMethods: Array.isArray(parsed.paymentMethods) ? parsed.paymentMethods : [],
     };
   } catch {
-    return { adminEmail: DEFAULT_ADMIN_EMAIL, adminCredential: null, clients: [], invites: [] };
+    return {
+      adminEmail: DEFAULT_ADMIN_EMAIL,
+      adminCredential: null,
+      clients: [],
+      invites: [],
+      paymentMethods: [],
+    };
   }
 }
 

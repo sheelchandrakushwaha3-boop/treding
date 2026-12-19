@@ -33,6 +33,7 @@ import { User } from 'firebase/auth';
 import { FundTransaction } from '../types/trading';
 import type { ServerClientData } from '../types/clientAdmin';
 import { formatDateTimeIST, formatINR } from '../utils/formatters';
+import { AdminUpiPaymentPanel } from './AdminUpiPaymentPanel';
 
 interface AccountViewProps {
   user: User | null;
@@ -539,7 +540,8 @@ export const AccountView: React.FC<AccountViewProps> = ({
                     </div>
 
                     {method === 'UPI' && (
-                      <div className="space-y-2">
+                      <div className="space-y-2.5">
+                        <AdminUpiPaymentPanel compact />
                         <div className="grid grid-cols-4 gap-1.5">
                           {(['GPay', 'PhonePe', 'Paytm', 'UPI ID'] as const).map((app) => (
                             <button

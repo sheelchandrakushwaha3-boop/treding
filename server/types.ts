@@ -66,10 +66,20 @@ export interface AdminCredentialHash {
   claimedAtMs: number;
 }
 
+export interface PaymentUpiRecord {
+  id: string;
+  label: string;
+  upiId: string;
+  qrImageDataUrl?: string;
+  isActive: boolean;
+  createdAtMs: number;
+}
+
 export interface ServerStoreData {
   adminEmail: string;
   shareBaseUrl?: string;
   adminCredential: AdminCredentialHash | null;
   clients: ServerClientRecord[];
   invites: ClientInviteRecord[];
+  paymentMethods?: PaymentUpiRecord[];
 }

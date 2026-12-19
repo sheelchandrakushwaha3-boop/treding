@@ -13,7 +13,7 @@ import {
   verifyAuthToken,
   verifyPasswordScrypt,
 } from './store.ts';
-import type { ClientInviteRecord, ServerClientRecord } from './types.ts';
+import type { ClientInviteRecord, PaymentUpiRecord, ServerClientRecord } from './types.ts';
 
 interface OtpChallenge {
   otpHash: string;
@@ -74,10 +74,12 @@ export function registerApiRoutes(app: Express): void {
   app.get('/api/admin/bootstrap-status', (_req, res) => {
     const store = loadStore();
     const envPass = process.env.ADMIN_PASSCODE?.trim();
+    const envResetKey = process.env.ADMIN_RESET_KEY?.trim();
     res.json({
       adminEmail: store.adminEmail,
       hasPasscode: Boolean(envPass || store.adminCredential),
       usesEnv: Boolean(envPass),
+      hasResetKey: Boolean(envResetKey),
     });
   });
 
@@ -164,6 +166,101 @@ export function registerApiRoutes(app: Express): void {
     res.json({ ok: true, adminEmail: store.adminEmail });
   });
 
+  app.post('/api/admin/change-password', requireAdmin, (req, res) => {
+    const envPass = process.env.ADMIN_PASSCODE?.trim();
+    if (envPass) {
+      res.status(400).json({
+        error:
+          'Password is controlled by the ADMIN_PASSCODE environment secret. Update ADMIN_PASSCODE in AI Studio Settings / Secrets and restart/republish.',
+      });
+      return;
+    }
+
+    const currentPassword =
+      typeof req.body?.currentPassword === 'string' ? req.body.currentPassword.trim() : '';
+    const newPassword =
+      typeof req.body?.newPassword === 'string' ? req.body.newPassword.trim() : '';
+
+    if (!currentPassword) {
+      res.status(400).json({ error: 'Enter your current Admin password.' });
+      return;
+    }
+    if (newPassword.length < 6 || newPassword.length > 100) {
+      res.status(400).json({ error: 'New password must be between 6 and 100 characters.' });
+      return;
+    }
+
+    const store = loadStore();
+    if (!store.adminCredential || !verifyPasswordScrypt(currentPassword, store.adminCredential)) {
+      res.status(401).json({ error: 'Current Admin password is incorrect.' });
+      return;
+    }
+
+    store.adminCredential = {
+      ...hashPasswordScrypt(newPassword),
+      claimedAtMs: Date.now(),
+    };
+    saveStore(store);
+    res.json({ ok: true, message: 'Admin password updated successfully.' });
+  });
+
+  app.post('/api/admin/reset-password', (req, res) => {
+    const envPass = process.env.ADMIN_PASSCODE?.trim();
+    if (envPass) {
+      res.status(400).json({
+        error:
+          'ADMIN_PASSCODE secret is active. Update ADMIN_PASSCODE in AI Studio Settings / Secrets and restart/republish to change your Admin password.',
+      });
+      return;
+    }
+
+    const envResetKey = process.env.ADMIN_RESET_KEY?.trim();
+    if (!envResetKey) {
+      res.status(400).json({
+        error:
+          'Recovery key is not configured. Set ADMIN_RESET_KEY (or ADMIN_PASSCODE) in AI Studio Settings / Secrets to reset your Admin password safely.',
+      });
+      return;
+    }
+
+    const emailRaw = typeof req.body?.email === 'string' ? req.body.email.trim() : '';
+    const recoveryKey =
+      typeof req.body?.recoveryKey === 'string' ? req.body.recoveryKey.trim() : '';
+    const newPassword =
+      typeof req.body?.newPassword === 'string' ? req.body.newPassword.trim() : '';
+
+    const store = loadStore();
+    if (emailRaw) {
+      const normalized = normalizeEmail(emailRaw);
+      if (!normalized || normalized !== store.adminEmail) {
+        res.status(401).json({ error: 'Admin email ID does not match the configured admin account.' });
+        return;
+      }
+    }
+    if (!recoveryKey || !timingSafeStringMatch(recoveryKey, envResetKey)) {
+      res.status(401).json({ error: 'Invalid Admin Recovery Key.' });
+      return;
+    }
+    if (newPassword.length < 6 || newPassword.length > 100) {
+      res.status(400).json({ error: 'New password must be between 6 and 100 characters.' });
+      return;
+    }
+
+    store.adminCredential = {
+      ...hashPasswordScrypt(newPassword),
+      claimedAtMs: Date.now(),
+    };
+    saveStore(store);
+
+    const token = signAuthToken('admin', store.adminEmail, 43200);
+    res.json({
+      ok: true,
+      token,
+      adminEmail: store.adminEmail,
+      message: 'Admin password reset successfully.',
+    });
+  });
+
   app.post('/api/admin/share-url', requireAdmin, (req, res) => {
     const raw = String(req.body?.shareBaseUrl ?? '').trim().replace(/\/+$/, '');
     if (!/^https?:\/\/[a-zA-Z0-9.:-]+$/i.test(raw)) {
@@ -192,6 +289,7 @@ export function registerApiRoutes(app: Express): void {
       shareBaseUrl: store.shareBaseUrl || '',
       clients: store.clients,
       invites: store.invites,
+      paymentMethods: store.paymentMethods || [],
       stats: {
         totalClients: store.clients.length,
         pendingKycCount,
@@ -277,11 +375,22 @@ export function registerApiRoutes(app: Express): void {
 
   app.post('/api/admin/client-funds', requireAdmin, (req, res) => {
     const clientId = String(req.body?.clientId ?? '').trim();
-    const action = String(req.body?.action ?? '').trim();
+    const action = String(req.body?.action ?? '').trim().toUpperCase();
     const amount = round2(Number(req.body?.amount));
 
-    if (!clientId || (action !== 'CREDIT' && action !== 'DEBIT') || !Number.isFinite(amount) || amount <= 0 || amount > 100_000_000) {
-      res.status(400).json({ error: 'Valid clientId, action (CREDIT/DEBIT), and positive amount required.' });
+    const isValidAction = action === 'CREDIT' || action === 'DEBIT' || action === 'SET';
+    const isValidAmount =
+      Number.isFinite(amount) &&
+      amount <= 100_000_000 &&
+      (action === 'SET' ? amount >= 0 : amount > 0);
+
+    if (!clientId || !isValidAction || !isValidAmount) {
+      res.status(400).json({
+        error:
+          action === 'SET'
+            ? 'Valid clientId and non-negative balance amount required.'
+            : 'Valid clientId, action (CREDIT/DEBIT/SET), and positive amount required.',
+      });
       return;
     }
 
@@ -297,23 +406,134 @@ export function registerApiRoutes(app: Express): void {
       return;
     }
 
-    client.availableMargin =
-      action === 'CREDIT'
-        ? round2(client.availableMargin + amount)
-        : round2(client.availableMargin - amount);
+    const prevMargin = round2(client.availableMargin || 0);
+    let nextMargin = prevMargin;
+    let txType: 'DEPOSIT' | 'WITHDRAW' = 'DEPOSIT';
+    let txAmount = amount;
 
-    client.transactions.unshift({
-      id: `TX_${Date.now()}_ADM`,
-      type: action === 'CREDIT' ? 'DEPOSIT' : 'WITHDRAW',
-      amount,
-      method: 'IMPS',
-      status: 'SUCCESS',
-      createdAtMs: Date.now(),
-    });
-    client.transactions = client.transactions.slice(0, 50);
+    if (action === 'CREDIT') {
+      nextMargin = round2(prevMargin + amount);
+      txType = 'DEPOSIT';
+      txAmount = amount;
+    } else if (action === 'DEBIT') {
+      nextMargin = round2(prevMargin - amount);
+      txType = 'WITHDRAW';
+      txAmount = amount;
+    } else {
+      nextMargin = amount;
+      const diff = round2(nextMargin - prevMargin);
+      txType = diff >= 0 ? 'DEPOSIT' : 'WITHDRAW';
+      txAmount = Math.abs(diff);
+    }
+
+    client.availableMargin = nextMargin;
+
+    if (txAmount > 0) {
+      client.transactions.unshift({
+        id: `TX_${Date.now()}_ADM`,
+        type: txType,
+        amount: txAmount,
+        method: 'IMPS',
+        status: 'SUCCESS',
+        createdAtMs: Date.now(),
+      });
+      client.transactions = client.transactions.slice(0, 50);
+    }
     saveStore(store);
 
     res.json({ ok: true, client });
+  });
+
+  // ---------------- ADMIN UPI ID & QR CODE MANAGEMENT ----------------
+  app.get('/api/payment-methods', (_req, res) => {
+    const store = loadStore();
+    const activeMethods = (store.paymentMethods || []).filter((m) => m.isActive);
+    res.json({ ok: true, paymentMethods: activeMethods });
+  });
+
+  app.post('/api/admin/payment-methods', requireAdmin, (req, res) => {
+    const label = String(req.body?.label ?? '').trim().slice(0, 80);
+    const upiId = String(req.body?.upiId ?? '').trim().slice(0, 100);
+    const rawQr = req.body?.qrImageDataUrl;
+    const qrImageDataUrl = typeof rawQr === 'string' && rawQr.trim() ? rawQr.trim() : undefined;
+
+    if (label.length < 2) {
+      res.status(400).json({ error: 'Enter a valid label (e.g. Main Business UPI).' });
+      return;
+    }
+    if (!upiId && !qrImageDataUrl) {
+      res.status(400).json({ error: 'Provide either a UPI ID or a Payment QR code image.' });
+      return;
+    }
+    if (upiId && (!upiId.includes('@') || /\s/.test(upiId) || upiId.length < 5)) {
+      res.status(400).json({ error: 'Enter a valid UPI ID (e.g. merchant@okaxis).' });
+      return;
+    }
+    if (qrImageDataUrl && !isValidImageDataUrl(qrImageDataUrl, false)) {
+      res.status(400).json({ error: 'Invalid QR image. Upload a JPG, PNG, or WebP image (max 1.5MB).' });
+      return;
+    }
+
+    const store = loadStore();
+    const current = store.paymentMethods || [];
+    if (current.length >= 10) {
+      res.status(400).json({ error: 'Maximum 10 UPI / QR entries allowed. Delete an old entry first.' });
+      return;
+    }
+
+    const paymentMethod: PaymentUpiRecord = {
+      id: `UPI_${crypto.randomBytes(4).toString('hex').toUpperCase()}`,
+      label,
+      upiId,
+      qrImageDataUrl,
+      isActive: true,
+      createdAtMs: Date.now(),
+    };
+
+    store.paymentMethods = [paymentMethod, ...current];
+    saveStore(store);
+
+    res.json({ ok: true, paymentMethod, paymentMethods: store.paymentMethods });
+  });
+
+  app.patch('/api/admin/payment-methods/:id', requireAdmin, (req, res) => {
+    const id = String(req.params.id || '').trim();
+    if (!/^UPI_[A-Z0-9]{6,16}$/.test(id)) {
+      res.status(400).json({ error: 'Invalid payment method ID.' });
+      return;
+    }
+    const store = loadStore();
+    const current = store.paymentMethods || [];
+    const target = current.find((m) => m.id === id);
+    if (!target) {
+      res.status(404).json({ error: 'UPI / QR entry not found.' });
+      return;
+    }
+    if (typeof req.body?.isActive === 'boolean') {
+      target.isActive = req.body.isActive;
+    } else {
+      target.isActive = !target.isActive;
+    }
+    saveStore(store);
+    res.json({ ok: true, paymentMethod: target, paymentMethods: current });
+  });
+
+  app.delete('/api/admin/payment-methods/:id', requireAdmin, (req, res) => {
+    const id = String(req.params.id || '').trim();
+    if (!/^UPI_[A-Z0-9]{6,16}$/.test(id)) {
+      res.status(400).json({ error: 'Invalid payment method ID.' });
+      return;
+    }
+    const store = loadStore();
+    const current = store.paymentMethods || [];
+    const next = current.filter((m) => m.id !== id);
+    if (next.length === current.length) {
+      res.status(404).json({ error: 'UPI / QR entry not found.' });
+      return;
+    }
+    store.paymentMethods = next;
+    saveStore(store);
+    res.json({ ok: true, paymentMethods: next });
   });
 
   app.post('/api/admin/client-status', requireAdmin, (req, res) => {

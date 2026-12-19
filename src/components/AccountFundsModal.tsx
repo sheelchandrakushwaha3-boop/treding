@@ -4,6 +4,7 @@ import { User } from 'firebase/auth';
 import { FundTransaction } from '../types/trading';
 import type { ServerClientData } from '../types/clientAdmin';
 import { formatDateTimeIST, formatINR } from '../utils/formatters';
+import { AdminUpiPaymentPanel } from './AdminUpiPaymentPanel';
 
 interface AccountFundsModalProps {
   isOpen: boolean;
@@ -207,6 +208,10 @@ export const AccountFundsModal: React.FC<AccountFundsModalProps> = ({
                 </button>
               ))}
             </div>
+
+            {transferType === 'DEPOSIT' && method === 'UPI' && (
+              <AdminUpiPaymentPanel compact />
+            )}
 
             {/* UPI / Bank Account Reference */}
             <div className="space-y-1">

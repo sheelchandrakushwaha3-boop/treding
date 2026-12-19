@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { getLiveOptionLtp, isOptionSymbol } from '../data/indianOptions';
 import { FundTransaction, MarketIndex, OrderRecord, StockQuote } from '../types/trading';
 import { formatDateTimeIST, formatINR, formatTimeIST } from '../utils/formatters';
+import { AdminUpiPaymentPanel } from './AdminUpiPaymentPanel';
 
 interface OrdersFundsViewProps {
   orders: OrderRecord[];
@@ -550,6 +551,10 @@ export const OrdersFundsView: React.FC<OrdersFundsViewProps> = ({
                   ))}
                 </div>
               </div>
+
+              {fundType === 'DEPOSIT' && fundMethod === 'UPI' && (
+                <AdminUpiPaymentPanel compact />
+              )}
 
               <button
                 type="submit"
