@@ -1574,18 +1574,31 @@ export const AdminServerView: React.FC<AdminServerViewProps> = ({
                           </div>
                           <div>
                             <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                              ITR Assessment Year
+                              F&amp;O Income Proof
                             </div>
                             <div className="font-semibold text-slate-900 dark:text-slate-100">
-                              {selectedClient.kyc.itrAssessmentYear}
+                              {selectedClient.kyc.incomeProofType === 'BANK_STATEMENT'
+                                ? `6-Mo Bank Statement${
+                                    selectedClient.kyc.bankStatementBankName
+                                      ? ` (${selectedClient.kyc.bankStatementBankName})`
+                                      : ''
+                                  }`
+                                : selectedClient.kyc.incomeProofType === 'ITR' ||
+                                  selectedClient.kyc.itrAckNumber
+                                ? `ITR (${selectedClient.kyc.itrAssessmentYear || 'AY N/A'})`
+                                : 'Skipped (Equity Only)'}
                             </div>
                           </div>
                           <div>
                             <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                              ITR Acknowledgement
+                              {selectedClient.kyc.incomeProofType === 'BANK_STATEMENT'
+                                ? 'Statement Period'
+                                : 'ITR Acknowledgement'}
                             </div>
                             <div className="font-mono font-semibold text-slate-900 dark:text-slate-100">
-                              {selectedClient.kyc.itrAckNumber}
+                              {selectedClient.kyc.incomeProofType === 'BANK_STATEMENT'
+                                ? selectedClient.kyc.bankStatementPeriod || 'Last 6 Months'
+                                : selectedClient.kyc.itrAckNumber || '—'}
                             </div>
                           </div>
                           <div>
@@ -1605,6 +1618,10 @@ export const AdminServerView: React.FC<AdminServerViewProps> = ({
                           { label: 'Aadhaar Copy', url: selectedClient.kyc.aadhaarDocDataUrl },
                           { label: 'PAN Copy', url: selectedClient.kyc.panDocDataUrl },
                           { label: 'ITR-V Copy', url: selectedClient.kyc.itrDocDataUrl },
+                          {
+                            label: '6-Mo Bank Statement',
+                            url: selectedClient.kyc.bankStatementDocDataUrl,
+                          },
                         ]
                           .filter((d) => isSafeDataDocument(d.url))
                           .map((doc) => (

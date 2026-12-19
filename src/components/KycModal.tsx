@@ -11,7 +11,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import type { ServerClientData } from '../types/clientAdmin';
+import type { IncomeProofType, ServerClientData } from '../types/clientAdmin';
 import { formatDateTimeIST } from '../utils/formatters';
 import { BrandLogo } from './BrandLogo';
 
@@ -19,6 +19,7 @@ interface KycModalProps {
   isOpen: boolean;
   onClose: () => void;
   lockMode?: boolean;
+  focusMode?: 'full' | 'income_proof';
   clientToken: string | null;
   client: ServerClientData | null;
   onKycUpdated: (updatedClient: ServerClientData) => void;
@@ -61,6 +62,7 @@ export const KycModal: React.FC<KycModalProps> = ({
   isOpen,
   onClose,
   lockMode = false,
+  focusMode = 'full',
   clientToken,
   client,
   onKycUpdated,
@@ -71,14 +73,18 @@ export const KycModal: React.FC<KycModalProps> = ({
   const [fullName, setFullName] = useState('');
   const [aadhaarNumber, setAadhaarNumber] = useState('');
   const [panNumber, setPanNumber] = useState('');
+  const [incomeProofType, setIncomeProofType] = useState<IncomeProofType>('NONE');
   const [itrAssessmentYear, setItrAssessmentYear] = useState('AY 2025-26');
   const [itrAckNumber, setItrAckNumber] = useState('');
   const [incomeSlab, setIncomeSlab] = useState('₹5L – ₹10L');
+  const [bankStatementBankName, setBankStatementBankName] = useState('');
+  const [bankStatementPeriod, setBankStatementPeriod] = useState('Last 6 Months');
 
   const [livePhotoDataUrl, setLivePhotoDataUrl] = useState('');
   const [aadhaarDocDataUrl, setAadhaarDocDataUrl] = useState('');
   const [panDocDataUrl, setPanDocDataUrl] = useState('');
   const [itrDocDataUrl, setItrDocDataUrl] = useState('');
+  const [bankStatementDocDataUrl, setBankStatementDocDataUrl] = useState('');
 
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
@@ -124,12 +130,31 @@ export const KycModal: React.FC<KycModalProps> = ({
         setAadhaarDocDataUrl(client.kyc.aadhaarDocDataUrl || '');
         setPanDocDataUrl(client.kyc.panDocDataUrl || '');
         setItrDocDataUrl(client.kyc.itrDocDataUrl || '');
+        setBankStatementDocDataUrl(client.kyc.bankStatementDocDataUrl || '');
+        setBankStatementBankName(client.kyc.bankStatementBankName || '');
+        setBankStatementPeriod(client.kyc.bankStatementPeriod || 'Last 6 Months');
+
+        const derivedType: IncomeProofType =
+          client.kyc.incomeProofType === 'ITR' ||
+          client.kyc.incomeProofType === 'BANK_STATEMENT' ||
+          client.kyc.incomeProofType === 'NONE'
+            ? client.kyc.incomeProofType
+            : client.kyc.itrAckNumber || client.kyc.itrDocDataUrl
+            ? 'ITR'
+            : client.kyc.bankStatementDocDataUrl
+            ? 'BANK_STATEMENT'
+            : 'NONE';
+        setIncomeProofType(
+          focusMode === 'income_proof' && derivedType === 'NONE' ? 'ITR' : derivedType
+        );
+      } else {
+        setIncomeProofType(focusMode === 'income_proof' ? 'ITR' : 'NONE');
       }
     }
     return () => {
       stopCamera();
     };
-  }, [isOpen, client, stopCamera]);
+  }, [isOpen, client, focusMode, stopCamera]);
 
   const startCamera = async () => {
     setCameraError(null);
@@ -207,13 +232,20 @@ export const KycModal: React.FC<KycModalProps> = ({
           fullName: fullName.trim(),
           aadhaarNumber: aadhaarNumber.replace(/\s+/g, ''),
           panNumber: panNumber.trim().toUpperCase(),
-          itrAssessmentYear,
-          itrAckNumber: itrAckNumber.trim().toUpperCase(),
+          incomeProofType,
+          itrAssessmentYear: incomeProofType === 'ITR' ? itrAssessmentYear : '',
+          itrAckNumber: incomeProofType === 'ITR' ? itrAckNumber.trim().toUpperCase() : '',
           incomeSlab,
           livePhotoDataUrl,
           aadhaarDocDataUrl: aadhaarDocDataUrl || undefined,
           panDocDataUrl: panDocDataUrl || undefined,
-          itrDocDataUrl: itrDocDataUrl || undefined,
+          itrDocDataUrl: incomeProofType === 'ITR' ? itrDocDataUrl || undefined : undefined,
+          bankStatementDocDataUrl:
+            incomeProofType === 'BANK_STATEMENT' ? bankStatementDocDataUrl || undefined : undefined,
+          bankStatementBankName:
+            incomeProofType === 'BANK_STATEMENT' ? bankStatementBankName.trim() || undefined : undefined,
+          bankStatementPeriod:
+            incomeProofType === 'BANK_STATEMENT' ? bankStatementPeriod || 'Last 6 Months' : undefined,
         }),
       });
       const data = (await res.json()) as {
@@ -231,6 +263,61 @@ export const KycModal: React.FC<KycModalProps> = ({
       setSuccessMsg(data.message || 'KYC submitted for Admin verification.');
     } catch {
       setError('Network error while submitting KYC documents.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleIncomeProofOnlySubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!clientToken) return;
+    setError(null);
+    setSuccessMsg(null);
+    const selectedType = incomeProofType === 'BANK_STATEMENT' ? 'BANK_STATEMENT' : 'ITR';
+    if (selectedType === 'ITR' && itrAckNumber.trim().length < 5 && !itrDocDataUrl) {
+      setError('Enter your ITR Acknowledgement Number or upload ITR-V PDF/Image.');
+      return;
+    }
+    if (selectedType === 'BANK_STATEMENT' && !bankStatementDocDataUrl) {
+      setError('Please upload your last 6 months Bank Statement (PDF, JPG, or PNG).');
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await fetch('/api/client/income-proof', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${clientToken}`,
+        },
+        body: JSON.stringify({
+          incomeProofType: selectedType,
+          itrAssessmentYear,
+          itrAckNumber: itrAckNumber.trim().toUpperCase(),
+          itrDocDataUrl: selectedType === 'ITR' ? itrDocDataUrl || undefined : undefined,
+          bankStatementDocDataUrl:
+            selectedType === 'BANK_STATEMENT' ? bankStatementDocDataUrl || undefined : undefined,
+          bankStatementBankName:
+            selectedType === 'BANK_STATEMENT' ? bankStatementBankName.trim() || undefined : undefined,
+          bankStatementPeriod:
+            selectedType === 'BANK_STATEMENT' ? bankStatementPeriod || 'Last 6 Months' : undefined,
+          incomeSlab,
+        }),
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        error?: string;
+        message?: string;
+        client?: ServerClientData;
+      };
+      if (!res.ok || !data.ok || !data.client) {
+        setError(data.error || 'Income proof submission failed.');
+        return;
+      }
+      onKycUpdated(data.client);
+      setSuccessMsg(data.message || 'Options trading unlocked successfully!');
+    } catch {
+      setError('Network error while submitting income proof.');
     } finally {
       setBusy(false);
     }
@@ -295,7 +382,7 @@ export const KycModal: React.FC<KycModalProps> = ({
             <p className="text-xs sm:text-sm text-blue-100">
               {showPendingWaitingCard
                 ? 'Account opens automatically once verified'
-                : 'Aadhaar · PAN · ITR · Quick Live Selfie'}
+                : 'Aadhaar · PAN · Selfie · Optional ITR / 6-Mo Stmt'}
             </p>
           </div>
 
@@ -313,10 +400,14 @@ export const KycModal: React.FC<KycModalProps> = ({
         <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 shrink-0">
           <div>
             <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-              Client KYC Verification
+              {focusMode === 'income_proof'
+                ? 'Activate F&O / Options Trading'
+                : 'Client KYC Verification'}
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Aadhaar Card · PAN Card · Income Tax Return (ITR) · Live Selfie Photo
+              {focusMode === 'income_proof'
+                ? 'Submit ITR or 6-Month Bank Statement to trade Index & Stock Options'
+                : 'Aadhaar · PAN · Live Selfie · Optional ITR or 6-Month Bank Statement'}
             </p>
           </div>
           <button
@@ -426,7 +517,7 @@ export const KycModal: React.FC<KycModalProps> = ({
                       </div>
                       <div className="flex items-center gap-2.5 text-emerald-700 dark:text-emerald-400 font-medium">
                         <CheckCircle2 className="w-4 h-4 shrink-0" />
-                        <span>Aadhaar, PAN, ITR &amp; Live Selfie Received</span>
+                        <span>Aadhaar, PAN &amp; Live Selfie Received</span>
                       </div>
                       <div className="flex items-center gap-2.5 text-amber-600 dark:text-amber-400 font-semibold">
                         <Clock className="w-4 h-4 shrink-0" />
@@ -456,9 +547,13 @@ export const KycModal: React.FC<KycModalProps> = ({
                         </div>
                       </div>
                       <div>
-                        <div className="text-slate-500 dark:text-slate-400">ITR Ack No.</div>
-                        <div className="font-mono font-semibold text-slate-900 dark:text-slate-100 truncate">
-                          {client.kyc?.itrAckNumber || 'Submitted'}
+                        <div className="text-slate-500 dark:text-slate-400">F&amp;O Income Proof</div>
+                        <div className="font-semibold text-slate-900 dark:text-slate-100 truncate">
+                          {client.kyc?.incomeProofType === 'BANK_STATEMENT'
+                            ? '6-Mo Bank Stmt ✓'
+                            : client.kyc?.incomeProofType === 'ITR' || client.kyc?.itrAckNumber
+                            ? `ITR: ${client.kyc?.itrAckNumber || 'Attached'}`
+                            : 'Skipped (Equity Only)'}
                         </div>
                       </div>
                     </div>
@@ -500,6 +595,188 @@ export const KycModal: React.FC<KycModalProps> = ({
                     </div>
                   )}
 
+                  {focusMode === 'income_proof' && !lockMode ? (
+                    <form onSubmit={handleIncomeProofOnlySubmit} className="space-y-4">
+                      <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-xs text-amber-800 dark:text-amber-200">
+                        Index Options &amp; Stock Options trading ke liye <strong>ITR</strong> ya <strong>Last 6 Months Bank Statement</strong> me se koi ek submit karna zaroori hai. Aapka approved Equity KYC safe rahega.
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setIncomeProofType('ITR')}
+                          className={`py-2.5 px-3 text-xs font-semibold rounded-xl border transition-colors cursor-pointer ${
+                            incomeProofType !== 'BANK_STATEMENT'
+                              ? 'border-[#194BFF] bg-blue-50 dark:bg-sky-950/40 text-[#194BFF] dark:text-sky-300'
+                              : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
+                          ITR Acknowledgement / PDF
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setIncomeProofType('BANK_STATEMENT')}
+                          className={`py-2.5 px-3 text-xs font-semibold rounded-xl border transition-colors cursor-pointer ${
+                            incomeProofType === 'BANK_STATEMENT'
+                              ? 'border-[#194BFF] bg-blue-50 dark:bg-sky-950/40 text-[#194BFF] dark:text-sky-300'
+                              : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
+                          6-Month Bank Statement
+                        </button>
+                      </div>
+
+                      {incomeProofType === 'BANK_STATEMENT' ? (
+                        <div className="space-y-3">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                              <label
+                                htmlFor="fno-bank-name"
+                                className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5"
+                              >
+                                Bank Name (optional)
+                              </label>
+                              <input
+                                id="fno-bank-name"
+                                type="text"
+                                value={bankStatementBankName}
+                                onChange={(e) => setBankStatementBankName(e.target.value)}
+                                placeholder="e.g. HDFC Bank / SBI"
+                                className={inputClass}
+                              />
+                            </div>
+                            <div>
+                              <label
+                                htmlFor="fno-bank-period"
+                                className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5"
+                              >
+                                Statement Period
+                              </label>
+                              <select
+                                id="fno-bank-period"
+                                value={bankStatementPeriod}
+                                onChange={(e) => setBankStatementPeriod(e.target.value)}
+                                className={inputClass}
+                              >
+                                <option value="Last 6 Months">Last 6 Months</option>
+                                <option value="Last 12 Months">Last 12 Months</option>
+                              </select>
+                            </div>
+                          </div>
+                          <label className="p-4 rounded-xl border-2 border-dashed border-slate-300 dark:border-slate-700 hover:border-[#194BFF] transition-colors cursor-pointer flex flex-col items-center justify-center text-center gap-1.5">
+                            <FileText
+                              className={`w-6 h-6 ${
+                                bankStatementDocDataUrl
+                                  ? 'text-emerald-600 dark:text-emerald-400'
+                                  : 'text-[#194BFF]'
+                              }`}
+                            />
+                            <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                              {bankStatementDocDataUrl
+                                ? '6-Month Bank Statement Attached ✓'
+                                : 'Upload Last 6 Months Bank Statement (PDF / JPG / PNG)'}
+                            </span>
+                            <span className="text-[11px] text-slate-500">Max file size 1.5 MB</span>
+                            <input
+                              type="file"
+                              accept="image/jpeg,image/png,image/webp,application/pdf"
+                              onChange={(e) => void handleFileChange(e, setBankStatementDocDataUrl, true)}
+                              className="hidden"
+                            />
+                          </label>
+                        </div>
+                      ) : (
+                        <div className="space-y-3">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                              <label
+                                htmlFor="fno-itr-ay"
+                                className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5"
+                              >
+                                ITR Assessment Year
+                              </label>
+                              <select
+                                id="fno-itr-ay"
+                                value={itrAssessmentYear}
+                                onChange={(e) => setItrAssessmentYear(e.target.value)}
+                                className={inputClass}
+                              >
+                                <option value="AY 2025-26">AY 2025-26</option>
+                                <option value="AY 2024-25">AY 2024-25</option>
+                                <option value="AY 2023-24">AY 2023-24</option>
+                                <option value="AY 2022-23">AY 2022-23</option>
+                              </select>
+                            </div>
+                            <div>
+                              <label
+                                htmlFor="fno-itr-ack"
+                                className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5"
+                              >
+                                ITR Acknowledgement Number
+                              </label>
+                              <input
+                                id="fno-itr-ack"
+                                type="text"
+                                value={itrAckNumber}
+                                onChange={(e) => setItrAckNumber(e.target.value.toUpperCase())}
+                                placeholder="e.g. 924810421024819"
+                                className={monoInputClass}
+                              />
+                            </div>
+                          </div>
+                          <label className="p-3.5 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 hover:border-[#194BFF] transition-colors cursor-pointer flex items-center justify-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-200">
+                            <FileText
+                              className={`w-4 h-4 ${
+                                itrDocDataUrl ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'
+                              }`}
+                            />
+                            <span>
+                              {itrDocDataUrl ? 'ITR-V Copy Attached ✓' : 'Optional: Upload ITR-V PDF / Image'}
+                            </span>
+                            <input
+                              type="file"
+                              accept="image/jpeg,image/png,image/webp,application/pdf"
+                              onChange={(e) => void handleFileChange(e, setItrDocDataUrl, true)}
+                              className="hidden"
+                            />
+                          </label>
+                        </div>
+                      )}
+
+                      <div>
+                        <label
+                          htmlFor="fno-income-slab"
+                          className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5"
+                        >
+                          Annual Income Slab
+                        </label>
+                        <select
+                          id="fno-income-slab"
+                          value={incomeSlab}
+                          onChange={(e) => setIncomeSlab(e.target.value)}
+                          className={inputClass}
+                        >
+                          <option value="Below ₹5L">Below ₹5L</option>
+                          <option value="₹5L – ₹10L">₹5L – ₹10L</option>
+                          <option value="₹10L – ₹25L">₹10L – ₹25L</option>
+                          <option value="₹25L – ₹50L">₹25L – ₹50L</option>
+                          <option value="Above ₹50L">Above ₹50L</option>
+                        </select>
+                      </div>
+
+                      <div className="flex gap-2.5 pt-1">
+                        <button
+                          type="submit"
+                          disabled={busy}
+                          className="flex-1 h-11 px-4 text-sm font-semibold text-white bg-[#194BFF] hover:bg-blue-700 rounded-xl transition-colors disabled:opacity-50 cursor-pointer"
+                        >
+                          {busy
+                            ? 'Submitting Proof...'
+                            : 'Submit & Unlock Index / Stock Options'}
+                        </button>
+                      </div>
+                    </form>
+                  ) : (
               <form onSubmit={handleSubmit} className="space-y-4">
                 <div className={lockMode ? 'grid grid-cols-1 gap-3.5' : 'grid grid-cols-1 sm:grid-cols-2 gap-3.5'}>
                   <div className={lockMode ? '' : 'sm:col-span-2'}>
@@ -561,44 +838,167 @@ export const KycModal: React.FC<KycModalProps> = ({
                     />
                   </div>
 
-                  {/* ITR Assessment Year */}
-                  <div>
-                    <label
-                      htmlFor="kyc-itr-ay"
-                      className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5"
-                    >
-                      ITR Assessment Year
-                    </label>
-                    <select
-                      id="kyc-itr-ay"
-                      value={itrAssessmentYear}
-                      onChange={(e) => setItrAssessmentYear(e.target.value)}
-                      className={inputClass}
-                    >
-                      <option value="AY 2025-26">AY 2025-26</option>
-                      <option value="AY 2024-25">AY 2024-25</option>
-                      <option value="AY 2023-24">AY 2023-24</option>
-                      <option value="AY 2022-23">AY 2022-23</option>
-                    </select>
-                  </div>
+                  {/* Income Proof (Optional during KYC — Required for Index & Stock Options) */}
+                  <div className={lockMode ? 'space-y-3 p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40' : 'sm:col-span-2 space-y-3 p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40'}>
+                    <div className="space-y-0.5">
+                      <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                        F&amp;O Income Proof (Optional during KYC)
+                      </div>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        Abhi available nahi hai to <strong>Skip for Now</strong> chunein. Par Index Options ya Stock Options trading ke liye <strong>ITR</strong> ya <strong>6-Month Bank Statement</strong> me se koi ek submit karna zaroori hoga.
+                      </p>
+                    </div>
 
-                  {/* ITR Acknowledgement Number */}
-                  <div>
-                    <label
-                      htmlFor="kyc-itr-ack"
-                      className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5"
-                    >
-                      ITR Acknowledgement Number
-                    </label>
-                    <input
-                      id="kyc-itr-ack"
-                      type="text"
-                      required
-                      value={itrAckNumber}
-                      onChange={(e) => setItrAckNumber(e.target.value.toUpperCase())}
-                      placeholder="e.g. 924810421024819"
-                      className={monoInputClass}
-                    />
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {(
+                        [
+                          { id: 'NONE', label: 'Skip for Now' },
+                          { id: 'ITR', label: 'ITR' },
+                          { id: 'BANK_STATEMENT', label: '6-Mo Bank Stmt' },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setIncomeProofType(opt.id)}
+                          className={`py-2 px-2 text-[11px] font-semibold rounded-lg border transition-colors cursor-pointer ${
+                            incomeProofType === opt.id
+                              ? 'border-[#194BFF] bg-white dark:bg-slate-900 text-[#194BFF] dark:text-sky-300 shadow-xs'
+                              : 'border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    {incomeProofType === 'NONE' && (
+                      <div className="text-[11px] text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 rounded-lg px-3 py-2">
+                        Equity (Stocks) account KYC approve hote hi khul jayega. Index &amp; Stock Options trading tabhi active hogi jab ITR ya 6-Month Bank Statement upload karenge.
+                      </div>
+                    )}
+
+                    {incomeProofType === 'ITR' && (
+                      <div className={lockMode ? 'grid grid-cols-1 gap-3' : 'grid grid-cols-1 sm:grid-cols-2 gap-3'}>
+                        <div>
+                          <label
+                            htmlFor="kyc-itr-ay"
+                            className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5"
+                          >
+                            ITR Assessment Year
+                          </label>
+                          <select
+                            id="kyc-itr-ay"
+                            value={itrAssessmentYear}
+                            onChange={(e) => setItrAssessmentYear(e.target.value)}
+                            className={inputClass}
+                          >
+                            <option value="AY 2025-26">AY 2025-26</option>
+                            <option value="AY 2024-25">AY 2024-25</option>
+                            <option value="AY 2023-24">AY 2023-24</option>
+                            <option value="AY 2022-23">AY 2022-23</option>
+                          </select>
+                        </div>
+
+                        <div>
+                          <label
+                            htmlFor="kyc-itr-ack"
+                            className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5"
+                          >
+                            ITR Acknowledgement No.
+                          </label>
+                          <input
+                            id="kyc-itr-ack"
+                            type="text"
+                            value={itrAckNumber}
+                            onChange={(e) => setItrAckNumber(e.target.value.toUpperCase())}
+                            placeholder="e.g. 924810421024819"
+                            className={monoInputClass}
+                          />
+                        </div>
+
+                        <div className={lockMode ? '' : 'sm:col-span-2'}>
+                          <label className="p-3 rounded-lg border border-dashed border-slate-300 dark:border-slate-700 hover:border-[#194BFF] transition-colors cursor-pointer flex items-center justify-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-300">
+                            <FileText
+                              className={`w-4 h-4 ${
+                                itrDocDataUrl ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'
+                              }`}
+                            />
+                            <span>
+                              {itrDocDataUrl ? 'ITR-V PDF/Image Attached ✓' : 'Upload ITR-V PDF / Image (optional)'}
+                            </span>
+                            <input
+                              type="file"
+                              accept="image/jpeg,image/png,image/webp,application/pdf"
+                              onChange={(e) => void handleFileChange(e, setItrDocDataUrl, true)}
+                              className="hidden"
+                            />
+                          </label>
+                        </div>
+                      </div>
+                    )}
+
+                    {incomeProofType === 'BANK_STATEMENT' && (
+                      <div className="space-y-3">
+                        <div className={lockMode ? 'grid grid-cols-1 gap-3' : 'grid grid-cols-1 sm:grid-cols-2 gap-3'}>
+                          <div>
+                            <label
+                              htmlFor="kyc-bank-name"
+                              className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5"
+                            >
+                              Bank Name (optional)
+                            </label>
+                            <input
+                              id="kyc-bank-name"
+                              type="text"
+                              value={bankStatementBankName}
+                              onChange={(e) => setBankStatementBankName(e.target.value)}
+                              placeholder="e.g. HDFC Bank / SBI"
+                              className={inputClass}
+                            />
+                          </div>
+                          <div>
+                            <label
+                              htmlFor="kyc-bank-period"
+                              className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5"
+                            >
+                              Statement Period
+                            </label>
+                            <select
+                              id="kyc-bank-period"
+                              value={bankStatementPeriod}
+                              onChange={(e) => setBankStatementPeriod(e.target.value)}
+                              className={inputClass}
+                            >
+                              <option value="Last 6 Months">Last 6 Months</option>
+                              <option value="Last 12 Months">Last 12 Months</option>
+                            </select>
+                          </div>
+                        </div>
+
+                        <label className="p-3.5 rounded-xl border-2 border-dashed border-slate-300 dark:border-slate-700 hover:border-[#194BFF] transition-colors cursor-pointer flex flex-col items-center justify-center text-center gap-1">
+                          <FileText
+                            className={`w-5 h-5 ${
+                              bankStatementDocDataUrl
+                                ? 'text-emerald-600 dark:text-emerald-400'
+                                : 'text-[#194BFF]'
+                            }`}
+                          />
+                          <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                            {bankStatementDocDataUrl
+                              ? '6-Month Bank Statement Attached ✓'
+                              : 'Upload Last 6 Months Bank Statement (PDF / JPG / PNG)'}
+                          </span>
+                          <span className="text-[11px] text-slate-500">Required when Bank Statement is selected (max 1.5 MB)</span>
+                          <input
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp,application/pdf"
+                            onChange={(e) => void handleFileChange(e, setBankStatementDocDataUrl, true)}
+                            className="hidden"
+                          />
+                        </label>
+                      </div>
+                    )}
                   </div>
 
                   {/* Income Slab */}
@@ -723,7 +1123,7 @@ export const KycModal: React.FC<KycModalProps> = ({
                       onClick={() => setShowOptionalDocs((v) => !v)}
                       className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#194BFF] dark:text-sky-400 py-1 cursor-pointer"
                     >
-                      <span>Optional: Upload Aadhaar / PAN / ITR Copies</span>
+                      <span>Optional: Upload Aadhaar / PAN Copies</span>
                       <ChevronDown
                         className={`w-3.5 h-3.5 transition-transform ${
                           showOptionalDocs ? 'rotate-180' : ''
@@ -731,7 +1131,7 @@ export const KycModal: React.FC<KycModalProps> = ({
                       />
                     </button>
                     {showOptionalDocs && (
-                      <div className="grid grid-cols-3 gap-2.5">
+                      <div className="grid grid-cols-2 gap-2.5">
                         {[
                           {
                             label: 'Aadhaar Copy',
@@ -742,11 +1142,6 @@ export const KycModal: React.FC<KycModalProps> = ({
                             label: 'PAN Copy',
                             value: panDocDataUrl,
                             setter: setPanDocDataUrl,
-                          },
-                          {
-                            label: 'ITR-V PDF',
-                            value: itrDocDataUrl,
-                            setter: setItrDocDataUrl,
                           },
                         ].map((doc) => (
                           <label
@@ -773,7 +1168,7 @@ export const KycModal: React.FC<KycModalProps> = ({
                     )}
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="grid grid-cols-2 gap-3">
                     {[
                       {
                         label: 'Aadhaar Copy (opt)',
@@ -784,11 +1179,6 @@ export const KycModal: React.FC<KycModalProps> = ({
                         label: 'PAN Copy (opt)',
                         value: panDocDataUrl,
                         setter: setPanDocDataUrl,
-                      },
-                      {
-                        label: 'ITR-V PDF/Img (opt)',
-                        value: itrDocDataUrl,
-                        setter: setItrDocDataUrl,
                       },
                     ].map((doc) => (
                       <label
@@ -826,6 +1216,7 @@ export const KycModal: React.FC<KycModalProps> = ({
                   {busy ? 'Submitting KYC Documents...' : 'Submit KYC for Verification'}
                 </button>
               </form>
+                  )}
                 </>
               )}
             </>

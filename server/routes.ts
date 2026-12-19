@@ -552,13 +552,26 @@ export function registerApiRoutes(app: Express): void {
     const fullName = String(req.body?.fullName ?? '').trim();
     const aadhaarNumber = String(req.body?.aadhaarNumber ?? '').replace(/\s+/g, '');
     const panNumber = String(req.body?.panNumber ?? '').trim().toUpperCase();
+    const rawProofType = String(req.body?.incomeProofType ?? '').trim().toUpperCase();
     const itrAssessmentYear = String(req.body?.itrAssessmentYear ?? '').trim();
     const itrAckNumber = String(req.body?.itrAckNumber ?? '').trim().toUpperCase();
     const incomeSlab = String(req.body?.incomeSlab ?? '').trim();
+    const bankStatementBankName = String(req.body?.bankStatementBankName ?? '').trim().slice(0, 80);
+    const bankStatementPeriod = String(req.body?.bankStatementPeriod ?? 'Last 6 Months').trim().slice(0, 60);
     const livePhotoDataUrl = req.body?.livePhotoDataUrl;
     const aadhaarDocDataUrl = req.body?.aadhaarDocDataUrl;
     const panDocDataUrl = req.body?.panDocDataUrl;
     const itrDocDataUrl = req.body?.itrDocDataUrl;
+    const bankStatementDocDataUrl = req.body?.bankStatementDocDataUrl;
+
+    const incomeProofType: 'NONE' | 'ITR' | 'BANK_STATEMENT' =
+      rawProofType === 'ITR' || rawProofType === 'BANK_STATEMENT' || rawProofType === 'NONE'
+        ? rawProofType
+        : itrAckNumber || itrDocDataUrl
+        ? 'ITR'
+        : bankStatementDocDataUrl
+        ? 'BANK_STATEMENT'
+        : 'NONE';
 
     if (fullName.length < 2 || fullName.length > 100) {
       res.status(400).json({ error: 'Full name as per PAN/Aadhaar is required.' });
@@ -570,10 +583,6 @@ export function registerApiRoutes(app: Express): void {
     }
     if (!/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(panNumber)) {
       res.status(400).json({ error: 'Enter a valid 10-character PAN number (e.g. ABCDE1234F).' });
-      return;
-    }
-    if (!itrAssessmentYear || itrAckNumber.length < 5 || itrAckNumber.length > 32) {
-      res.status(400).json({ error: 'Enter valid ITR Assessment Year and Acknowledgement Number.' });
       return;
     }
     if (!isValidImageDataUrl(livePhotoDataUrl, false)) {
@@ -593,27 +602,140 @@ export function registerApiRoutes(app: Express): void {
       res.status(400).json({ error: 'Invalid ITR document format (use JPG/PNG/PDF).' });
       return;
     }
+    if (bankStatementDocDataUrl && !isValidImageDataUrl(bankStatementDocDataUrl, true)) {
+      res.status(400).json({ error: 'Invalid Bank Statement format (use PDF/JPG/PNG).' });
+      return;
+    }
 
+    if (incomeProofType === 'ITR') {
+      const hasItrAck = itrAckNumber.length >= 5 && itrAckNumber.length <= 32;
+      if (!itrAssessmentYear || (!hasItrAck && !itrDocDataUrl)) {
+        res.status(400).json({
+          error: 'Enter valid ITR Acknowledgement Number or upload ITR-V PDF/Image (or choose Skip for Now).',
+        });
+        return;
+      }
+    } else if (incomeProofType === 'BANK_STATEMENT') {
+      if (!bankStatementDocDataUrl) {
+        res.status(400).json({
+          error: 'Please upload your last 6 months Bank Statement (PDF/JPG/PNG) or choose Skip for Now.',
+        });
+        return;
+      }
+    }
+
+    const now = Date.now();
     client.kyc = {
       status: 'PENDING',
       fullName,
       aadhaarNumber,
       panNumber,
-      itrAssessmentYear,
-      itrAckNumber,
+      incomeProofType,
+      itrAssessmentYear: incomeProofType === 'ITR' ? itrAssessmentYear : '',
+      itrAckNumber: incomeProofType === 'ITR' ? itrAckNumber : '',
       incomeSlab: incomeSlab || '₹5L – ₹10L',
       livePhotoDataUrl,
       aadhaarDocDataUrl: aadhaarDocDataUrl || undefined,
       panDocDataUrl: panDocDataUrl || undefined,
-      itrDocDataUrl: itrDocDataUrl || undefined,
-      submittedAtMs: Date.now(),
+      itrDocDataUrl: incomeProofType === 'ITR' ? itrDocDataUrl || undefined : undefined,
+      bankStatementDocDataUrl:
+        incomeProofType === 'BANK_STATEMENT' ? bankStatementDocDataUrl || undefined : undefined,
+      bankStatementBankName:
+        incomeProofType === 'BANK_STATEMENT' ? bankStatementBankName || undefined : undefined,
+      bankStatementPeriod:
+        incomeProofType === 'BANK_STATEMENT' ? bankStatementPeriod || 'Last 6 Months' : undefined,
+      incomeProofSubmittedAtMs: incomeProofType !== 'NONE' ? now : undefined,
+      submittedAtMs: now,
     };
+    saveStore(store);
+
+    const proofSummary =
+      incomeProofType === 'ITR'
+        ? 'ITR'
+        : incomeProofType === 'BANK_STATEMENT'
+        ? '6-Month Bank Statement'
+        : 'Income Proof skipped (Equity only until submitted)';
+
+    res.json({
+      ok: true,
+      client,
+      message: `KYC submitted (${proofSummary}). Pending Admin approval.`,
+    });
+  });
+
+  app.post('/api/client/income-proof', requireClient, (req: ClientAuthedRequest, res) => {
+    const store = loadStore();
+    const client = store.clients.find((c) => c.id === req.clientId);
+    if (!client) {
+      res.status(404).json({ error: 'Client account not found.' });
+      return;
+    }
+    if (!client.kyc) {
+      res.status(400).json({ error: 'Please complete basic KYC first before adding F&O income proof.' });
+      return;
+    }
+
+    const rawProofType = String(req.body?.incomeProofType ?? '').trim().toUpperCase();
+    if (rawProofType !== 'ITR' && rawProofType !== 'BANK_STATEMENT') {
+      res.status(400).json({ error: 'Choose either ITR or 6-Month Bank Statement to activate Options trading.' });
+      return;
+    }
+
+    const itrAssessmentYear = String(req.body?.itrAssessmentYear ?? '').trim();
+    const itrAckNumber = String(req.body?.itrAckNumber ?? '').trim().toUpperCase();
+    const itrDocDataUrl = req.body?.itrDocDataUrl;
+    const bankStatementDocDataUrl = req.body?.bankStatementDocDataUrl;
+    const bankStatementBankName = String(req.body?.bankStatementBankName ?? '').trim().slice(0, 80);
+    const bankStatementPeriod = String(req.body?.bankStatementPeriod ?? 'Last 6 Months').trim().slice(0, 60);
+    const incomeSlab = String(req.body?.incomeSlab ?? '').trim();
+
+    if (itrDocDataUrl && !isValidImageDataUrl(itrDocDataUrl, true)) {
+      res.status(400).json({ error: 'Invalid ITR document format (use JPG/PNG/PDF).' });
+      return;
+    }
+    if (bankStatementDocDataUrl && !isValidImageDataUrl(bankStatementDocDataUrl, true)) {
+      res.status(400).json({ error: 'Invalid Bank Statement format (use PDF/JPG/PNG).' });
+      return;
+    }
+
+    if (rawProofType === 'ITR') {
+      const hasItrAck = itrAckNumber.length >= 5 && itrAckNumber.length <= 32;
+      if (!itrAssessmentYear || (!hasItrAck && !itrDocDataUrl)) {
+        res.status(400).json({
+          error: 'Enter valid ITR Assessment Year and Acknowledgement Number, or attach ITR-V copy.',
+        });
+        return;
+      }
+      client.kyc.incomeProofType = 'ITR';
+      client.kyc.itrAssessmentYear = itrAssessmentYear;
+      client.kyc.itrAckNumber = itrAckNumber;
+      if (itrDocDataUrl) client.kyc.itrDocDataUrl = itrDocDataUrl;
+    } else {
+      if (!bankStatementDocDataUrl) {
+        res.status(400).json({
+          error: 'Please upload your last 6 months Bank Statement (PDF, JPG, or PNG).',
+        });
+        return;
+      }
+      client.kyc.incomeProofType = 'BANK_STATEMENT';
+      client.kyc.bankStatementDocDataUrl = bankStatementDocDataUrl;
+      client.kyc.bankStatementBankName = bankStatementBankName || undefined;
+      client.kyc.bankStatementPeriod = bankStatementPeriod || 'Last 6 Months';
+    }
+
+    if (incomeSlab) {
+      client.kyc.incomeSlab = incomeSlab;
+    }
+    client.kyc.incomeProofSubmittedAtMs = Date.now();
     saveStore(store);
 
     res.json({
       ok: true,
       client,
-      message: 'KYC submitted with Aadhaar, PAN, ITR, and Live Photo. Pending Admin approval.',
+      message:
+        rawProofType === 'ITR'
+          ? 'ITR submitted! Index Options & Stock Options trading is now unlocked.'
+          : '6-Month Bank Statement submitted! Index Options & Stock Options trading is now unlocked.',
     });
   });
 

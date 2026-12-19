@@ -6,19 +6,25 @@ import type {
 } from '../src/types/trading.ts';
 
 export type KycStatus = 'NOT_SUBMITTED' | 'PENDING' | 'APPROVED' | 'REJECTED';
+export type IncomeProofType = 'NONE' | 'ITR' | 'BANK_STATEMENT';
 
 export interface ClientKycRecord {
   status: KycStatus;
   fullName: string;
   aadhaarNumber: string;
   panNumber: string;
-  itrAssessmentYear: string;
-  itrAckNumber: string;
+  incomeProofType?: IncomeProofType;
+  itrAssessmentYear?: string;
+  itrAckNumber?: string;
   incomeSlab: string;
   livePhotoDataUrl: string;
   aadhaarDocDataUrl?: string;
   panDocDataUrl?: string;
   itrDocDataUrl?: string;
+  bankStatementDocDataUrl?: string;
+  bankStatementBankName?: string;
+  bankStatementPeriod?: string;
+  incomeProofSubmittedAtMs?: number;
   submittedAtMs: number;
   reviewedAtMs?: number;
   remarks?: string;

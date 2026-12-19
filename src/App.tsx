@@ -62,7 +62,7 @@ import { GlobalSearchBar } from './components/GlobalSearchBar';
 import { HomeView } from './components/HomeView';
 import { AccountView } from './components/AccountView';
 import { usePWAInstall } from './hooks/usePWAInstall';
-import type { PublicInvitePreview, ServerClientData } from './types/clientAdmin';
+import { hasFnoIncomeProof, type PublicInvitePreview, type ServerClientData } from './types/clientAdmin';
 
 interface ToastMessage {
   id: number;
@@ -157,6 +157,7 @@ function TradingAppShell() {
   const [accountModalOpen, setAccountModalOpen] = useState<boolean>(false);
   const [otpModalOpen, setOtpModalOpen] = useState<boolean>(false);
   const [kycModalOpen, setKycModalOpen] = useState<boolean>(false);
+  const [kycModalMode, setKycModalMode] = useState<'full' | 'income_proof'>('full');
   const [toast, setToast] = useState<ToastMessage | null>(null);
 
   const [authReady, setAuthReady] = useState<boolean>(false);
@@ -691,6 +692,19 @@ function TradingAppShell() {
   const handleSubmitOrder = async (input: PlaceOrderInput) => {
     if (otpClient?.status === 'FROZEN') {
       showToast('error', 'Trading is paused: Account frozen by Admin.');
+      return;
+    }
+    const isOptionOrder =
+      input.exchange === 'NFO' ||
+      input.exchange === 'BFO' ||
+      isOptionSymbol(input.symbol);
+    if (isOptionOrder && otpClient && !hasFnoIncomeProof(otpClient.kyc)) {
+      showToast(
+        'error',
+        'Options trading locked: Submit ITR or 6-Month Bank Statement first to trade Index or Stock Options.'
+      );
+      setKycModalMode('income_proof');
+      setKycModalOpen(true);
       return;
     }
     const { nextState, result } = await executeTradeOrder(tradingState, input, effectiveUid);
@@ -1598,6 +1612,11 @@ function TradingAppShell() {
             initialOptionType={optionsInitialType}
             availableMargin={tradingState.account.availableMargin}
             positions={tradingState.positions}
+            fnoLocked={Boolean(otpClient && !hasFnoIncomeProof(otpClient.kyc))}
+            onOpenIncomeProof={() => {
+              setKycModalMode('income_proof');
+              setKycModalOpen(true);
+            }}
             onSubmitOrder={handleSubmitOrder}
             onOpenFunds={() => setAccountModalOpen(true)}
           />
@@ -1895,7 +1914,11 @@ function TradingAppShell() {
       {/* Client KYC Verification Modal */}
       <KycModal
         isOpen={kycModalOpen}
-        onClose={() => setKycModalOpen(false)}
+        onClose={() => {
+          setKycModalOpen(false);
+          setKycModalMode('full');
+        }}
+        focusMode={kycModalMode}
         clientToken={clientToken}
         client={otpClient}
         onKycUpdated={(updated) => {

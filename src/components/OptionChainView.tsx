@@ -23,6 +23,8 @@ interface OptionChainViewProps {
   initialOptionType?: OptionType;
   availableMargin: number;
   positions: Position[];
+  fnoLocked?: boolean;
+  onOpenIncomeProof?: () => void;
   onSubmitOrder: (input: PlaceOrderInput) => Promise<void>;
   onOpenFunds: () => void;
 }
@@ -34,6 +36,8 @@ export const OptionChainView: React.FC<OptionChainViewProps> = ({
   initialOptionType,
   availableMargin,
   positions,
+  fnoLocked = false,
+  onOpenIncomeProof,
   onSubmitOrder,
   onOpenFunds,
 }) => {
@@ -148,6 +152,10 @@ export const OptionChainView: React.FC<OptionChainViewProps> = ({
 
   const handlePlaceOptionOrder = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (fnoLocked && onOpenIncomeProof) {
+      onOpenIncomeProof();
+      return;
+    }
     if (submitting || totalQty <= 0) return;
     setSubmitting(true);
     try {
@@ -169,6 +177,28 @@ export const OptionChainView: React.FC<OptionChainViewProps> = ({
 
   return (
     <div className="space-y-5">
+      {fnoLocked && (
+        <div className="bg-amber-50 dark:bg-amber-950/35 border border-amber-300 dark:border-amber-800 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="space-y-0.5 text-xs">
+            <div className="font-bold text-amber-900 dark:text-amber-200">
+              Index &amp; Stock Options Locked — Income Proof Required
+            </div>
+            <p className="text-amber-800 dark:text-amber-300">
+              Options trading chalu karne ke liye apna <strong>ITR</strong> ya <strong>Last 6 Months Bank Statement</strong> submit karein.
+            </p>
+          </div>
+          {onOpenIncomeProof && (
+            <button
+              type="button"
+              onClick={onOpenIncomeProof}
+              className="px-4 py-2 text-xs font-semibold text-white bg-[#194BFF] hover:bg-blue-700 rounded-lg transition-colors shrink-0 cursor-pointer"
+            >
+              Submit ITR / 6-Mo Bank Stmt
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Index & Expiry Bar */}
       <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 flex flex-wrap items-center justify-between gap-4">
         <div className="flex flex-wrap items-center gap-3">
@@ -710,19 +740,29 @@ export const OptionChainView: React.FC<OptionChainViewProps> = ({
               </div>
             )}
 
-            <button
-              type="submit"
-              disabled={submitting || totalQty <= 0 || insufficientMargin}
-              className={`w-full py-2.5 px-4 text-sm font-semibold text-white rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
-                side === 'BUY'
-                  ? 'bg-emerald-600 hover:bg-emerald-700'
-                  : 'bg-rose-600 hover:bg-rose-700'
-              }`}
-            >
-              {submitting
-                ? 'Placing Option Order...'
-                : `${side === 'BUY' ? 'Buy' : 'Sell'} ${lots} Lot${lots === 1 ? '' : 's'} (${totalQty} Qty)`}
-            </button>
+            {fnoLocked ? (
+              <button
+                type="button"
+                onClick={onOpenIncomeProof}
+                className="w-full py-2.5 px-4 text-sm font-semibold text-white bg-[#194BFF] hover:bg-blue-700 rounded-lg transition-colors cursor-pointer"
+              >
+                Submit ITR / 6-Mo Bank Stmt to Trade
+              </button>
+            ) : (
+              <button
+                type="submit"
+                disabled={submitting || totalQty <= 0 || insufficientMargin}
+                className={`w-full py-2.5 px-4 text-sm font-semibold text-white rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
+                  side === 'BUY'
+                    ? 'bg-emerald-600 hover:bg-emerald-700'
+                    : 'bg-rose-600 hover:bg-rose-700'
+                }`}
+              >
+                {submitting
+                  ? 'Placing Option Order...'
+                  : `${side === 'BUY' ? 'Buy' : 'Sell'} ${lots} Lot${lots === 1 ? '' : 's'} (${totalQty} Qty)`}
+              </button>
+            )}
           </form>
         </aside>
       </div>
